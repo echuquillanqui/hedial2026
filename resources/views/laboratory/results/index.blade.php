@@ -31,7 +31,7 @@
     </div>
     <div class="col-xl-2 col-md-3">
      <label for="laboratory-month" class="form-label filter-label">Mes</label>
-     <input id="laboratory-month" x-ref="month" type="month" name="month" value="{{ request('month') }}" class="form-control" @change="if($event.target.value) $refs.exactDate.value=''; applyFilters()">
+      <input id="laboratory-month" x-ref="month" type="month" name="month" value="{{ request('month', now()->format('Y-m')) }}" class="form-control" @change="if($event.target.value) $refs.exactDate.value=''; applyFilters()">
     </div>
     <div class="col-xl-2 col-md-3">
      <label for="laboratory-sequence" class="form-label filter-label">Secuencia</label>
