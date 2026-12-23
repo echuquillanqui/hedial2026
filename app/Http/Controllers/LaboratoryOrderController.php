@@ -162,7 +162,7 @@ class LaboratoryOrderController extends Controller
         $allowedPeriods = ['M', 'B', 'T', 'S'];
         $generatedByUserId = $request->user()->id;
 
-        DB::transaction(function () use ($rows, $indexes, $testsByColumn, &$imported, &$unchanged, &$skipped, $allowedPeriods, $generatedByUserId) {
+        DB::transaction(function () use ($data, $rows, $indexes, $testsByColumn, &$imported, &$unchanged, &$skipped, $allowedPeriods, $generatedByUserId) {
             foreach ($rows as $row) {
                 $valueAt = fn (string $column) => trim((string) ($row[$indexes[$column] ?? -1] ?? ''));
                 $dni = $valueAt('dni');
