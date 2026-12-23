@@ -6,7 +6,7 @@
  @if($errors->any())<div class="alert alert-danger border-0"><ul class="mb-0">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
  @can('laboratory.orders.create')
  <div class="card filter-card mb-4"><div class="card-body"><div class="row g-3 align-items-end">
-  <div class="col-12"><strong class="text-success"><i class="bi bi-file-earmark-spreadsheet me-2"></i>Importar resultados</strong><div class="small text-muted">Carga la plantilla del sistema o el registro individual SAIRC (.xls). Los archivos SAIRC mostrarán una vista previa por paciente y DNI antes de guardar.</div></div>
+  <div class="col-12"><strong class="text-success"><i class="bi bi-file-earmark-spreadsheet me-2"></i>Importar resultados</strong><div class="small text-muted">La fecha y el periodo seleccionados se aplican a todas las filas. Carga la plantilla del sistema o el registro individual SAIRC (.xls); los archivos SAIRC mostrarán una vista previa por paciente y DNI antes de guardar.</div></div>
   <form method="GET" action="{{ route('laboratory.orders.import-template') }}" class="col-lg-6 row g-2 align-items-end">
    <div class="col-sm-4"><label class="form-label filter-label" for="template-period">Plantilla</label><select id="template-period" name="period" class="form-select" required><option value="M">Mensual (M)</option><option value="B">Bimestral (B)</option><option value="T">Trimestral (T)</option><option value="S">Semestral (S)</option></select></div>
    <div class="col-sm-4"><label class="form-label filter-label" for="template-date">Fecha de toma</label><input id="template-date" type="date" name="sampled_at" value="{{ request('date', now()->toDateString()) }}" class="form-control" required></div>

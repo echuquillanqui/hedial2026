@@ -148,9 +148,9 @@ class LaboratoryOrderController extends Controller
         $rows = $this->readSpreadsheetRows($data['file']->getRealPath(), $data['file']->getClientOriginalExtension());
         $header = array_shift($rows) ?? [];
         $columns = collect($header)->map(fn ($value) => $this->normalizeHeader($value));
-        $requiredColumns = ['dni', 'historia_clinica', 'fecha_toma', 'periodo'];
+        $requiredColumns = ['dni', 'historia_clinica'];
         if (collect($requiredColumns)->contains(fn ($required) => ! $columns->contains($required))) {
-            return back()->withErrors(['file' => 'La plantilla debe incluir DNI, historia_clinica, fecha_toma y periodo. Descargue la plantilla del periodo correspondiente.']);
+            return back()->withErrors(['file' => 'El archivo debe incluir las columnas DNI e historia_clinica. Descargue la plantilla del periodo correspondiente.']);
         }
 
         $indexes = $columns->flip();
@@ -167,8 +167,10 @@ class LaboratoryOrderController extends Controller
                 $valueAt = fn (string $column) => trim((string) ($row[$indexes[$column] ?? -1] ?? ''));
                 $dni = $valueAt('dni');
                 $medicalHistory = $valueAt('historia_clinica');
-                $sampledAt = $valueAt('fecha_toma');
-                $period = strtoupper($valueAt('periodo'));
+                // The import form's date and period are authoritative; spreadsheet
+                // values may reflect when the file was prepared, not the target order.
+                $sampledAt = $data['sampled_at'];
+                $period = strtoupper($data['period']);
 
                 if (($dni === '' && $medicalHistory === '') || $sampledAt === '' || ! in_array($period, $allowedPeriods, true)) {
                     $skipped++;
