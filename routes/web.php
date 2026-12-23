@@ -133,6 +133,7 @@ Route::middleware(['auth', 'ensure.sede'])->group(function () {
     Route::get('laboratory/orders/create', [LaboratoryOrderController::class, 'create'])->name('laboratory.orders.create');
     Route::post('laboratory/orders', [LaboratoryOrderController::class, 'store'])->name('laboratory.orders.store');
     Route::post('laboratory/orders/import', [LaboratoryOrderController::class, 'import'])->name('laboratory.orders.import');
+    Route::post('laboratory/orders/import/confirm', [LaboratoryOrderController::class, 'confirmLegacyImport'])->name('laboratory.orders.import-confirm');
     Route::get('laboratory/orders/import/template', [LaboratoryOrderController::class, 'downloadImportTemplate'])->name('laboratory.orders.import-template');
     Route::get('laboratory/results', [LaboratoryOrderController::class, 'results'])->name('laboratory.results.index');
     Route::get('laboratory/evolution', [LaboratoryEvolutionController::class, 'index'])->name('laboratory.evolution.index');

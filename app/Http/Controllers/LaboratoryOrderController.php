@@ -28,7 +28,7 @@ class LaboratoryOrderController extends Controller
     {
         $this->middleware('role:superadmin');
         $this->middleware('permission:laboratory.results.view')->only(['results', 'export', 'show', 'pdf', 'bulkPdf', 'generatedOrdersIndex', 'trashedOrdersIndex']);
-        $this->middleware('permission:laboratory.orders.create')->only(['create', 'store', 'import']);
+        $this->middleware('permission:laboratory.orders.create')->only(['create', 'store', 'import', 'confirmLegacyImport']);
         $this->middleware('permission:laboratory.results.update')->only(['updateResults', 'quickUpdateResults', 'bulkUpdate', 'bulkDestroyEmpty', 'removeDuplicates', 'removeWrongSequence', 'removeEmptyByDate', 'removeIncompleteByDateRange', 'restoreTrashedOrder']);
     }
 
@@ -136,8 +136,14 @@ class LaboratoryOrderController extends Controller
     public function import(Request $request)
     {
         $data = $request->validate([
-            'file' => ['required', 'file', 'mimes:csv,txt,xlsx'],
+            'file' => ['required', 'file', 'mimes:csv,txt,xlsx,xls'],
+            'sampled_at' => ['required', 'date'],
+            'period' => ['required', Rule::in(['M', 'B', 'T', 'S'])],
         ]);
+
+        if (strtolower($data['file']->getClientOriginalExtension()) === 'xls') {
+            return $this->previewLegacyImport($data, $request);
+        }
 
         $rows = $this->readSpreadsheetRows($data['file']->getRealPath(), $data['file']->getClientOriginalExtension());
         $header = array_shift($rows) ?? [];
@@ -237,6 +243,120 @@ class LaboratoryOrderController extends Controller
         });
 
         return back()->with('success', "Importación finalizada: {$imported} resultado(s) cargado(s), {$unchanged} existente(s) conservado(s), {$skipped} fila(s) omitida(s).");
+    }
+
+    private function previewLegacyImport(array $data, Request $request)
+    {
+        $workbook = \Shuchkin\SimpleXLS::parse($data['file']->getRealPath());
+        if (! $workbook) {
+            return back()->withErrors(['file' => 'No se pudo leer el archivo XLS.'])->withInput();
+        }
+
+        $testNamesByColumn = [
+            5 => 'Fosfatasa alcalina',
+            6 => 'Hematocrito',
+            7 => 'Hemoglobina',
+            8 => 'Urea pre diálisis',
+            9 => 'Urea post diálisis',
+        ];
+        $tests = Test::query()->where('is_fissal', true)->whereIn('name', array_values($testNamesByColumn))->get()->keyBy('name');
+        $patientsByDni = Patient::query()->active()
+            ->when(CurrentSede::id(), fn ($query, $sedeId) => $query->where('sede_id', $sedeId))
+            ->whereIn('dni', collect($workbook->sheetNames())->flatMap(function ($sheetName, $sheetIndex) use ($workbook) {
+                return collect($workbook->rows($sheetIndex))->skip(6)->map(fn ($row) => trim((string) ($row[4] ?? '')));
+            })->filter()->unique()->all())
+            ->get()->groupBy('dni');
+
+        $rows = [];
+        foreach ($workbook->sheetNames() as $sheetIndex => $sheetName) {
+            foreach ($workbook->rows($sheetIndex) as $rowIndex => $row) {
+                $dni = trim((string) ($row[4] ?? ''));
+                $patientName = trim((string) ($row[3] ?? ''));
+                if ($dni === '' || $patientName === '' || ! preg_match('/^\d{8}$/', $dni)) continue;
+
+                $patientMatches = $patientsByDni->get($dni, collect());
+                $patient = $patientMatches->count() === 1 ? $patientMatches->first() : null;
+                $values = [];
+                $badValues = [];
+                foreach ($testNamesByColumn as $column => $testName) {
+                    $rawValue = trim((string) ($row[$column] ?? ''));
+                    $value = trim($rawValue, " []\t\n\r\0\x0B");
+                    if ($value === '') continue;
+                    $value = str_replace(',', '.', $value);
+                    if (! is_numeric($value)) {
+                        $badValues[] = $testName;
+                        continue;
+                    }
+                    if (isset($tests[$testName])) $values[$tests[$testName]->id] = ['name' => $testName, 'value' => $value];
+                }
+                if ($values === [] && $badValues === []) continue;
+
+                $existingOrder = $patient ? LaboratoryOrder::query()
+                    ->where('patient_id', $patient->id)->whereDate('sampled_at', CarbonImmutable::parse($data['sampled_at'])->toDateString())
+                    ->where('period', $data['period'])->first() : null;
+                $existing = [];
+                if ($existingOrder) {
+                    $existing = $existingOrder->items()->whereIn('test_id', array_keys($values))->get()->keyBy('test_id')->map(fn ($item) => filled($item->result_value) || filled($item->result_notes) || $item->completed_at !== null)->all();
+                }
+
+                $rows[] = [
+                    'sheet' => $sheetName,
+                    'patient_name_file' => $patientName,
+                    'dni' => $dni,
+                    'patient_id' => $patient?->id,
+                    'patient_name_system' => $patient?->full_name,
+                    'patient_status' => $patientMatches->count() > 1 ? 'DNI duplicado en el sistema' : ($patient ? 'Coincide' : 'Paciente no encontrado'),
+                    'values' => $values,
+                    'existing' => $existing,
+                    'bad_values' => $badValues,
+                ];
+            }
+        }
+
+        $token = Str::random(40);
+        session()->put('laboratory_legacy_import_'.$token, [
+            'date' => CarbonImmutable::parse($data['sampled_at'])->toDateString(),
+            'period' => $data['period'],
+            'rows' => $rows,
+            'user_id' => $request->user()->id,
+        ]);
+
+        return view('laboratory.results.import-preview', ['rows' => $rows, 'token' => $token, 'date' => $data['sampled_at'], 'period' => $data['period']]);
+    }
+
+    public function confirmLegacyImport(Request $request)
+    {
+        $data = $request->validate(['token' => ['required', 'string', 'size:40']]);
+        $payload = session()->pull('laboratory_legacy_import_'.$data['token']);
+        abort_unless($payload && $payload['user_id'] === $request->user()->id, 419);
+
+        $imported = 0;
+        $unchanged = 0;
+        $skipped = 0;
+        DB::transaction(function () use ($payload, &$imported, &$unchanged, &$skipped, $request) {
+            foreach ($payload['rows'] as $row) {
+                if (! $row['patient_id'] || $row['bad_values'] !== []) { $skipped++; continue; }
+                $patient = Patient::query()->when(CurrentSede::id(), fn ($query, $sedeId) => $query->where('sede_id', $sedeId))->find($row['patient_id']);
+                if (! $patient) { $skipped++; continue; }
+                $order = LaboratoryOrder::query()->where('patient_id', $patient->id)->whereDate('sampled_at', $payload['date'])->where('period', $payload['period'])->first();
+                if (! $order) {
+                    $order = LaboratoryOrder::create(['patient_id' => $patient->id, 'patient_name' => $patient->full_name, 'period' => $payload['period'], 'sampled_at' => $payload['date'], 'provenance' => 'FISSAL', 'status' => 'pending', 'generated_by_user_id' => $request->user()->id]);
+                }
+                $includedTestIds = Test::query()->where('is_fissal', true)->whereIn('frequency', $this->includedFrequencies($payload['period']))->pluck('id');
+                $existingTestIds = $order->items()->pluck('test_id');
+                $missingTestIds = $includedTestIds->diff($existingTestIds)->map(fn ($testId) => ['test_id' => $testId])->all();
+                if ($missingTestIds !== []) $order->items()->createMany($missingTestIds);
+                foreach ($row['values'] as $testId => $result) {
+                    $item = $order->items()->firstOrCreate(['test_id' => $testId]);
+                    if (filled($item->result_value) || filled($item->result_notes) || $item->completed_at !== null) { $unchanged++; continue; }
+                    $item->update(['result_value' => $result['value'], 'completed_at' => now()]);
+                    $imported++;
+                }
+                $order->update(['status' => $order->items()->whereNull('completed_at')->exists() ? 'pending' : 'completed']);
+            }
+        });
+
+        return redirect()->route('laboratory.results.index')->with('success', "Importación revisada: {$imported} resultado(s) cargado(s), {$unchanged} resultado(s) existente(s) conservado(s), {$skipped} fila(s) omitida(s) por paciente no encontrado o dato inválido.");
     }
 
     public function downloadImportTemplate(Request $request)

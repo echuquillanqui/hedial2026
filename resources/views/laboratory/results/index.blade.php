@@ -6,15 +6,17 @@
  @if($errors->any())<div class="alert alert-danger border-0"><ul class="mb-0">@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
  @can('laboratory.orders.create')
  <div class="card filter-card mb-4"><div class="card-body"><div class="row g-3 align-items-end">
-  <div class="col-12"><strong class="text-success"><i class="bi bi-file-earmark-spreadsheet me-2"></i>Importar resultados</strong><div class="small text-muted">Descarga la plantilla global del periodo, completa los resultados y vuelve a cargar el archivo. La plantilla incluye a los pacientes activos de la sede.</div></div>
+  <div class="col-12"><strong class="text-success"><i class="bi bi-file-earmark-spreadsheet me-2"></i>Importar resultados</strong><div class="small text-muted">Carga la plantilla del sistema o el registro individual SAIRC (.xls). Los archivos SAIRC mostrarán una vista previa por paciente y DNI antes de guardar.</div></div>
   <form method="GET" action="{{ route('laboratory.orders.import-template') }}" class="col-lg-6 row g-2 align-items-end">
    <div class="col-sm-4"><label class="form-label filter-label" for="template-period">Plantilla</label><select id="template-period" name="period" class="form-select" required><option value="M">Mensual (M)</option><option value="B">Bimestral (B)</option><option value="T">Trimestral (T)</option><option value="S">Semestral (S)</option></select></div>
    <div class="col-sm-4"><label class="form-label filter-label" for="template-date">Fecha de toma</label><input id="template-date" type="date" name="sampled_at" value="{{ request('date', now()->toDateString()) }}" class="form-control" required></div>
    <div class="col-sm-4"><button class="btn btn-outline-success w-100"><i class="bi bi-download me-1"></i>Descargar plantilla</button></div>
   </form>
   <form method="POST" action="{{ route('laboratory.orders.import') }}" enctype="multipart/form-data" class="col-lg-6 row g-2 align-items-end">@csrf
-   <div class="col-sm-8"><label class="form-label filter-label" for="laboratory-import-file">Archivo completado</label><input id="laboratory-import-file" type="file" name="file" accept=".csv,.txt,.xlsx" class="form-control" required></div>
-   <div class="col-sm-4"><button class="btn btn-success w-100"><i class="bi bi-upload me-1"></i>Importar resultados</button></div>
+   <div class="col-sm-5"><label class="form-label filter-label" for="laboratory-import-file">Archivo de resultados</label><input id="laboratory-import-file" type="file" name="file" accept=".csv,.txt,.xlsx,.xls" class="form-control" required></div>
+   <div class="col-sm-3"><label class="form-label filter-label" for="laboratory-import-date">Fecha de toma</label><input id="laboratory-import-date" type="date" name="sampled_at" value="{{ request('date', now()->toDateString()) }}" class="form-control" required></div>
+   <div class="col-sm-2"><label class="form-label filter-label" for="laboratory-import-period">Periodo</label><select id="laboratory-import-period" name="period" class="form-select" required><option value="" selected disabled>Elegir</option><option value="M">Mensual</option><option value="B">Bimensual</option><option value="T">Trimestral</option><option value="S">Semestral</option></select></div>
+   <div class="col-sm-2"><button class="btn btn-success w-100"><i class="bi bi-upload me-1"></i>Revisar</button></div>
   </form>
  </div></div></div>
  @endcan
