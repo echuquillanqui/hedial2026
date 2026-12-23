@@ -140,6 +140,7 @@ Route::middleware(['auth', 'ensure.sede'])->group(function () {
     Route::post('laboratory/results/pdf/bulk', [LaboratoryOrderController::class, 'bulkPdf'])->name('laboratory.results.bulk-pdf');
     Route::patch('laboratory/results/bulk', [LaboratoryOrderController::class, 'bulkUpdate'])->name('laboratory.results.bulk-update');
     Route::delete('laboratory/results/bulk', [LaboratoryOrderController::class, 'bulkDestroyEmpty'])->name('laboratory.results.bulk-destroy-empty')->middleware('permission:laboratory.results.update');
+    Route::delete('laboratory/results/empty/by-date', [LaboratoryOrderController::class, 'removeEmptyByDate'])->name('laboratory.results.remove-empty-by-date')->middleware('permission:laboratory.results.update');
     Route::delete('laboratory/results/duplicates', [LaboratoryOrderController::class, 'removeDuplicates'])->name('laboratory.results.remove-duplicates')->middleware('permission:laboratory.results.update');
     Route::delete('laboratory/results/wrong-sequence', [LaboratoryOrderController::class, 'removeWrongSequence'])->name('laboratory.results.remove-wrong-sequence')->middleware('permission:laboratory.results.update');
     Route::put('laboratory/results/{laboratoryOrder}', [LaboratoryOrderController::class, 'updateResults'])->name('laboratory.results.update');

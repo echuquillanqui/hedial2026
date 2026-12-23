@@ -149,6 +149,13 @@ document.querySelectorAll('.quick-result[data-test="Hematocrito"]').forEach((hem
 });
 </script>
 @can('laboratory.results.update')
+<form method="POST" action="{{ route('laboratory.results.remove-empty-by-date') }}" class="mb-3 d-flex flex-wrap gap-2 align-items-end">
+ @csrf
+ @method('DELETE')
+ <div><label for="delete-empty-laboratory-date" class="form-label filter-label mb-1">Eliminar órdenes vacías por fecha</label><input id="delete-empty-laboratory-date" type="date" name="date" value="{{ request('date') }}" class="form-control" required></div>
+ <button class="btn btn-outline-danger rounded-pill px-4" onclick="return confirm('¿Eliminar las órdenes vacías del día seleccionado? Las órdenes con resultados o vínculos clínicos se conservarán.')"><i class="bi bi-calendar-x me-2"></i>Eliminar por fecha</button>
+ <span class="small text-muted">Solo elimina órdenes sin resultados ni vínculos clínicos.</span>
+</form>
 <form method="POST" action="{{ route('laboratory.results.remove-duplicates') }}" class="mb-3">
  @csrf
  @method('DELETE')

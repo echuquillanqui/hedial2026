@@ -29,7 +29,7 @@ class LaboratoryOrderController extends Controller
         $this->middleware('role:superadmin');
         $this->middleware('permission:laboratory.results.view')->only(['results', 'export', 'show', 'pdf', 'bulkPdf']);
         $this->middleware('permission:laboratory.orders.create')->only(['create', 'store', 'import']);
-        $this->middleware('permission:laboratory.results.update')->only(['updateResults', 'quickUpdateResults', 'bulkUpdate', 'bulkDestroyEmpty', 'removeDuplicates', 'removeWrongSequence']);
+        $this->middleware('permission:laboratory.results.update')->only(['updateResults', 'quickUpdateResults', 'bulkUpdate', 'bulkDestroyEmpty', 'removeDuplicates', 'removeWrongSequence', 'removeEmptyByDate']);
     }
 
     public function create(Request $request)
@@ -631,6 +631,70 @@ class LaboratoryOrderController extends Controller
         $message = $deleted.' orden(es) vacía(s) eliminada(s).';
         if ($protected > 0) {
             $message .= ' Se conservaron '.$protected.' porque tienen resultados o están vinculadas a datos clínicos.';
+        }
+
+        return back()->with('success', $message);
+    }
+
+    public function removeEmptyByDate(Request $request)
+    {
+        $data = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+        ]);
+
+        [$deleted, $protected] = DB::transaction(function () use ($data) {
+            $orders = LaboratoryOrder::query()
+                ->with('items')
+                ->where(function ($query) use ($data) {
+                    $query->whereDate('sampled_at', $data['date'])
+                        ->orWhere(function ($query) use ($data) {
+                            $query->whereNull('sampled_at')->whereDate('created_at', $data['date']);
+                        });
+                })
+                ->whereHas('patient', fn ($patient) => $patient->when(
+                    CurrentSede::id(), fn ($query, $sedeId) => $query->where('sede_id', $sedeId)
+                ))
+                ->lockForUpdate()
+                ->get();
+
+            $deleted = 0;
+            $protected = 0;
+
+            foreach ($orders as $order) {
+                $hasData = $order->items->contains(fn (LaboratoryOrderItem $item) => filled($item->result_value)
+                    || filled($item->result_notes)
+                    || $item->completed_at !== null);
+
+                $itemIds = $order->items->pluck('id');
+                $hasReferences = $itemIds->isNotEmpty() && (
+                    (Schema::hasTable('initial_history_laboratory_results') && DB::table('initial_history_laboratory_results')->whereIn('laboratory_order_item_id', $itemIds)->exists())
+                    || (Schema::hasTable('nutrition_assessment_laboratory_results') && DB::table('nutrition_assessment_laboratory_results')->whereIn('laboratory_order_item_id', $itemIds)->exists())
+                    || (Schema::hasTable('viral_investigation_laboratory_results') && DB::table('viral_investigation_laboratory_results')->whereIn('laboratory_order_item_id', $itemIds)->exists())
+                    || (Schema::hasTable('mis_assessments') && DB::table('mis_assessments')->where(function ($query) use ($itemIds) {
+                        if (Schema::hasColumn('mis_assessments', 'albumin_result_id')) {
+                            $query->whereIn('albumin_result_id', $itemIds);
+                        }
+                        if (Schema::hasColumn('mis_assessments', 'transferrin_result_id')) {
+                            $query->orWhereIn('transferrin_result_id', $itemIds);
+                        }
+                    })->exists())
+                );
+
+                if ($hasData || $hasReferences) {
+                    $protected++;
+                    continue;
+                }
+
+                $order->delete();
+                $deleted++;
+            }
+
+            return [$deleted, $protected];
+        });
+
+        $message = "Se eliminaron {$deleted} órdenes vacías del ".CarbonImmutable::parse($data['date'])->format('d/m/Y').'.';
+        if ($protected > 0) {
+            $message .= " Se conservaron {$protected} órdenes con resultados o vínculos clínicos.";
         }
 
         return back()->with('success', $message);
