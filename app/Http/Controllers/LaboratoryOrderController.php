@@ -385,8 +385,8 @@ class LaboratoryOrderController extends Controller
             ->with(['patient:id,dni,medical_history_number,sede_id', 'generator:id,name'])
             ->withCount('items')
             ->withCount(['items as completed_items_count' => fn ($items) => $items->whereNotNull('completed_at')])
-            ->when($filters['from'] ?? null, fn ($query, $from) => $query->whereDate('created_at', '>=', $from))
-            ->when($filters['to'] ?? null, fn ($query, $to) => $query->whereDate('created_at', '<=', $to))
+            ->when($filters['from'] ?? null, fn ($query, $from) => $query->whereRaw('COALESCE(DATE(sampled_at), DATE(created_at)) >= ?', [$from]))
+            ->when($filters['to'] ?? null, fn ($query, $to) => $query->whereRaw('COALESCE(DATE(sampled_at), DATE(created_at)) <= ?', [$to]))
             ->when($filters['period'] ?? null, fn ($query, $period) => $query->where('period', $period))
             ->when($filters['q'] ?? null, function ($query, $search) {
                 $query->where(function ($query) use ($search) {

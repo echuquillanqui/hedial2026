@@ -22,11 +22,11 @@
                 <input id="generated-search" name="q" value="{{ request('q') }}" class="form-control" placeholder="Buscar paciente...">
             </div>
             <div class="col-xl-2 col-md-3">
-                <label for="generated-from" class="form-label filter-label">Generadas desde</label>
+                <label for="generated-from" class="form-label filter-label">Fecha de toma desde</label>
                 <input id="generated-from" type="date" name="from" value="{{ request('from') }}" class="form-control">
             </div>
             <div class="col-xl-2 col-md-3">
-                <label for="generated-to" class="form-label filter-label">Generadas hasta</label>
+                <label for="generated-to" class="form-label filter-label">Fecha de toma hasta</label>
                 <input id="generated-to" type="date" name="to" value="{{ request('to') }}" class="form-control">
             </div>
             <div class="col-xl-2 col-md-4">
