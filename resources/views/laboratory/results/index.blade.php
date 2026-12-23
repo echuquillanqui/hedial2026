@@ -154,16 +154,17 @@ document.querySelectorAll('.quick-result[data-test="Hematocrito"]').forEach((hem
  @method('DELETE')
  <div><label for="delete-empty-laboratory-from" class="form-label filter-label mb-1">Desde</label><input id="delete-empty-laboratory-from" type="date" name="from" value="{{ request('from', request('date')) }}" class="form-control" required></div>
  <div><label for="delete-empty-laboratory-to" class="form-label filter-label mb-1">Hasta</label><input id="delete-empty-laboratory-to" type="date" name="to" value="{{ request('to', request('date')) }}" class="form-control" required></div>
- <button class="btn btn-outline-danger rounded-pill px-4" onclick="return confirm('¿Eliminar las órdenes vacías dentro del rango seleccionado? Las órdenes con resultados o vínculos clínicos se conservarán.')"><i class="bi bi-calendar-range me-2"></i>Eliminar por rango</button>
- <span class="small text-muted">Solo elimina órdenes sin resultados ni vínculos clínicos.</span>
+ <button class="btn btn-outline-danger rounded-pill px-4" onclick="return confirm('¿Enviar a la papelera las órdenes vacías dentro del rango? Podrás restaurarlas desde la papelera.')"><i class="bi bi-calendar-range me-2"></i>Enviar vacías a papelera</button>
+ <span class="small text-muted">Las órdenes pueden restaurarse desde la papelera.</span>
 </form>
 <form method="POST" action="{{ route('laboratory.results.remove-incomplete-by-date-range') }}" class="mb-4 d-flex flex-wrap gap-2 align-items-end">
  @csrf
  @method('DELETE')
  <div><label for="delete-incomplete-laboratory-from" class="form-label filter-label mb-1">Eliminar órdenes incompletas desde</label><input id="delete-incomplete-laboratory-from" type="date" name="from" value="{{ request('from', request('date')) }}" class="form-control" required></div>
  <div><label for="delete-incomplete-laboratory-to" class="form-label filter-label mb-1">Hasta</label><input id="delete-incomplete-laboratory-to" type="date" name="to" value="{{ request('to', request('date')) }}" class="form-control" required></div>
- <button class="btn btn-danger rounded-pill px-4" onclick="return confirm('Esto eliminará las órdenes incompletas del rango y también sus resultados parciales. Las órdenes completas o vinculadas a datos clínicos se conservarán. ¿Continuar?')"><i class="bi bi-trash3 me-2"></i>Eliminar incompletas</button>
- <span class="small text-muted">Borra resultados parciales; conserva órdenes completas o vinculadas.</span>
+ <button class="btn btn-danger rounded-pill px-4" onclick="return confirm('Esto enviará a la papelera las órdenes incompletas del rango. Sus resultados parciales se conservarán y podrás restaurarlas. Las órdenes completas o vinculadas a datos clínicos se conservarán. ¿Continuar?')"><i class="bi bi-trash3 me-2"></i>Incompletas a papelera</button>
+ <span class="small text-muted">Conserva los resultados parciales para poder recuperarlos.</span>
+ <a href="{{ route('laboratory.orders.trash-index') }}" class="btn btn-outline-success rounded-pill px-4"><i class="bi bi-archive me-2"></i>Abrir papelera</a>
 </form>
 <form method="POST" action="{{ route('laboratory.results.remove-duplicates') }}" class="mb-3">
  @csrf
@@ -171,8 +172,8 @@ document.querySelectorAll('.quick-result[data-test="Hematocrito"]').forEach((hem
  @foreach(request()->only(['date', 'month', 'period', 'sequence']) as $key => $value)
   <input type="hidden" name="{{ $key }}" value="{{ $value }}">
  @endforeach
- <button class="btn btn-outline-danger rounded-pill px-4" onclick="return confirm('Se buscarán órdenes repetidas por paciente, fecha de toma y periodo en el alcance indicado. Si no elegiste fecha, se limitará al mes actual. Se eliminarán solo copias vacías sin vínculos. ¿Continuar?')">
-  <i class="bi bi-files me-2"></i>Eliminar duplicados
+ <button class="btn btn-outline-danger rounded-pill px-4" onclick="return confirm('Se buscarán órdenes repetidas por paciente, fecha de toma y periodo en el alcance indicado. Si no elegiste fecha, se limitará al mes actual. Las copias vacías sin vínculos irán a la papelera y podrán restaurarse. ¿Continuar?')">
+  <i class="bi bi-files me-2"></i>Duplicados a papelera
  </button>
  <span class="small text-muted ms-2">
   @if(request('date'))
@@ -189,7 +190,7 @@ document.querySelectorAll('.quick-result[data-test="Hematocrito"]').forEach((hem
  @if(request('date'))
   <input type="hidden" name="date" value="{{ request('date') }}">
   @php($filteredDateSequence = match(\Carbon\CarbonImmutable::parse(request('date'))->dayOfWeekIso) { 1, 3, 5 => 'L-M-V', 2, 4, 6 => 'M-J-S', default => null })
-  <button class="btn btn-outline-warning rounded-pill px-4" @disabled(!$filteredDateSequence) onclick="return confirm('¿Eliminar las órdenes vacías del {{ \Carbon\Carbon::parse(request('date'))->format('d/m/Y') }} cuyo paciente no pertenece a la secuencia {{ $filteredDateSequence ?? 'asignada' }}? Las órdenes con resultados o vínculos clínicos se conservarán.')">
+  <button class="btn btn-outline-warning rounded-pill px-4" @disabled(!$filteredDateSequence) onclick="return confirm('¿Enviar a la papelera las órdenes vacías del {{ \Carbon\Carbon::parse(request('date'))->format('d/m/Y') }} cuyo paciente no pertenece a la secuencia {{ $filteredDateSequence ?? 'asignada' }}? Las órdenes con resultados o vínculos clínicos se conservarán.')">
    <i class="bi bi-calendar2-x me-2"></i>Eliminar fuera de secuencia
   </button>
   <span class="small text-muted ms-2">{{ $filteredDateSequence ? 'Fecha '.\Carbon\Carbon::parse(request('date'))->format('d/m/Y').' · secuencia esperada: '.$filteredDateSequence : 'Los domingos no tienen secuencia asignada.' }}</span>

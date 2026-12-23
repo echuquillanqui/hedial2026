@@ -27,9 +27,9 @@ class LaboratoryOrderController extends Controller
     public function __construct()
     {
         $this->middleware('role:superadmin');
-        $this->middleware('permission:laboratory.results.view')->only(['results', 'export', 'show', 'pdf', 'bulkPdf', 'generatedOrdersIndex']);
+        $this->middleware('permission:laboratory.results.view')->only(['results', 'export', 'show', 'pdf', 'bulkPdf', 'generatedOrdersIndex', 'trashedOrdersIndex']);
         $this->middleware('permission:laboratory.orders.create')->only(['create', 'store', 'import']);
-        $this->middleware('permission:laboratory.results.update')->only(['updateResults', 'quickUpdateResults', 'bulkUpdate', 'bulkDestroyEmpty', 'removeDuplicates', 'removeWrongSequence', 'removeEmptyByDate', 'removeIncompleteByDateRange']);
+        $this->middleware('permission:laboratory.results.update')->only(['updateResults', 'quickUpdateResults', 'bulkUpdate', 'bulkDestroyEmpty', 'removeDuplicates', 'removeWrongSequence', 'removeEmptyByDate', 'removeIncompleteByDateRange', 'restoreTrashedOrder']);
     }
 
     public function create(Request $request)
@@ -401,6 +401,45 @@ class LaboratoryOrderController extends Controller
             ->paginate(25)->withQueryString();
 
         return view('laboratory.orders.generated-index', compact('orders'));
+    }
+
+    public function trashedOrdersIndex(Request $request)
+    {
+        $filters = $request->validate([
+            'from' => ['nullable', 'required_with:to', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'required_with:from', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'q' => ['nullable', 'string', 'max:255'],
+            'period' => ['nullable', Rule::in(['M', 'B', 'T', 'S'])],
+        ]);
+
+        $orders = LaboratoryOrder::onlyTrashed()
+            ->with(['patient:id,dni,medical_history_number,sede_id', 'generator:id,name'])
+            ->withCount('items')
+            ->when($filters['from'] ?? null, fn ($query, $from) => $query->whereDate('deleted_at', '>=', $from))
+            ->when($filters['to'] ?? null, fn ($query, $to) => $query->whereDate('deleted_at', '<=', $to))
+            ->when($filters['period'] ?? null, fn ($query, $period) => $query->where('period', $period))
+            ->when($filters['q'] ?? null, function ($query, $search) {
+                $query->where(function ($query) use ($search) {
+                    $query->where('patient_name', 'like', '%'.$search.'%')
+                        ->orWhereHas('patient', fn ($patient) => $patient
+                            ->where('dni', 'like', '%'.$search.'%')
+                            ->orWhere('medical_history_number', 'like', '%'.$search.'%'));
+                });
+            })
+            ->when(CurrentSede::id(), fn ($query, $sedeId) => $query->whereHas('patient', fn ($patient) => $patient->where('sede_id', $sedeId)))
+            ->orderByDesc('deleted_at')->orderByDesc('id')
+            ->paginate(25)->withQueryString();
+
+        return view('laboratory.orders.trashed-index', compact('orders'));
+    }
+
+    public function restoreTrashedOrder(Request $request, int $laboratoryOrder)
+    {
+        $order = LaboratoryOrder::onlyTrashed()->with('patient')->findOrFail($laboratoryOrder);
+        abort_if(CurrentSede::id() && $order->patient?->sede_id !== CurrentSede::id(), 404);
+        $order->restore();
+
+        return back()->with('success', 'La orden de '.$order->patient_name.' fue restaurada y volverá a aparecer en los reportes.');
     }
 
     private function filteredResultsQuery(Request $request)
@@ -783,7 +822,7 @@ class LaboratoryOrderController extends Controller
             return [$deleted, $protected];
         });
 
-        $message = 'Se eliminaron '.$deleted.' órdenes incompletas del '.CarbonImmutable::parse($data['from'])->format('d/m/Y').' al '.CarbonImmutable::parse($data['to'])->format('d/m/Y').'. Los resultados parciales de esas órdenes también se eliminaron.';
+        $message = 'Se enviaron a la papelera '.$deleted.' órdenes incompletas del '.CarbonImmutable::parse($data['from'])->format('d/m/Y').' al '.CarbonImmutable::parse($data['to'])->format('d/m/Y').'. Sus resultados parciales se conservaron y pueden recuperarse.';
         if ($protected > 0) {
             $message .= " Se conservaron {$protected} órdenes vinculadas a datos clínicos.";
         }

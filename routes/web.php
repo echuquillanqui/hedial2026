@@ -128,6 +128,8 @@ Route::middleware(['auth', 'ensure.sede'])->group(function () {
     Route::get('catalogo-medicamentos/buscar', [MedicationCatalogController::class, 'search'])->name('medication-catalog.search');
 
     Route::get('laboratory/orders/generated', [LaboratoryOrderController::class, 'generatedOrdersIndex'])->name('laboratory.orders.generated-index');
+    Route::get('laboratory/orders/trash', [LaboratoryOrderController::class, 'trashedOrdersIndex'])->name('laboratory.orders.trash-index');
+    Route::post('laboratory/orders/{laboratoryOrder}/restore', [LaboratoryOrderController::class, 'restoreTrashedOrder'])->name('laboratory.orders.restore')->middleware('permission:laboratory.results.update');
     Route::get('laboratory/orders/create', [LaboratoryOrderController::class, 'create'])->name('laboratory.orders.create');
     Route::post('laboratory/orders', [LaboratoryOrderController::class, 'store'])->name('laboratory.orders.store');
     Route::post('laboratory/orders/import', [LaboratoryOrderController::class, 'import'])->name('laboratory.orders.import');

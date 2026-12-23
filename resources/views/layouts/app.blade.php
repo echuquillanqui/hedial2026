@@ -209,7 +209,7 @@
 
     @if($canSeeReports)
     <li class="nav-item dropdown" x-data="{ open: false }" @click.away="open = false">
-        <button class="nav-link dropdown-toggle px-3 border-0 bg-transparent {{ request()->routeIs('laboratory.results.*', 'laboratory.orders.generated-index', 'laboratory.evolution.*', 'reports.*') ? 'active fw-bold' : '' }}"
+        <button class="nav-link dropdown-toggle px-3 border-0 bg-transparent {{ request()->routeIs('laboratory.results.*', 'laboratory.orders.generated-index', 'laboratory.orders.trash-index', 'laboratory.evolution.*', 'reports.*') ? 'active fw-bold' : '' }}"
                 type="button" @click="open = !open" :aria-expanded="open.toString()">
             <i class="bi bi-bar-chart-line-fill me-1"></i> Reportes
         </button>
@@ -224,6 +224,11 @@
                     <i class="bi bi-journal-check me-2"></i> Órdenes generadas
                 </a>
             </li>@endif
+            @can('laboratory.results.update')<li>
+                <a class="dropdown-item {{ request()->routeIs('laboratory.orders.trash-index') ? 'active' : '' }}" href="{{ route('laboratory.orders.trash-index') }}">
+                    <i class="bi bi-trash3 me-2"></i> Papelera de órdenes
+                </a>
+            </li>@endcan
             @if($canViewLaboratoryResults)<li>
                 <a class="dropdown-item {{ request()->routeIs('laboratory.evolution.*') ? 'active' : '' }}" href="{{ route('laboratory.evolution.index', ['sequence' => in_array(now()->dayOfWeekIso, [2, 4, 6], true) ? 'M-J-S' : 'L-M-V']) }}">
                     <i class="bi bi-graph-up-arrow me-2"></i> Evolución de exámenes
