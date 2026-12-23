@@ -29,7 +29,7 @@ class LaboratoryOrderController extends Controller
         $this->middleware('role:superadmin');
         $this->middleware('permission:laboratory.results.view')->only(['results', 'export', 'show', 'pdf', 'bulkPdf', 'generatedOrdersIndex']);
         $this->middleware('permission:laboratory.orders.create')->only(['create', 'store', 'import']);
-        $this->middleware('permission:laboratory.results.update')->only(['updateResults', 'quickUpdateResults', 'bulkUpdate', 'bulkDestroyEmpty', 'removeDuplicates', 'removeWrongSequence', 'removeEmptyByDate']);
+        $this->middleware('permission:laboratory.results.update')->only(['updateResults', 'quickUpdateResults', 'bulkUpdate', 'bulkDestroyEmpty', 'removeDuplicates', 'removeWrongSequence', 'removeEmptyByDate', 'removeIncompleteByDateRange']);
     }
 
     public function create(Request $request)
@@ -726,6 +726,66 @@ class LaboratoryOrderController extends Controller
         $message = 'Se eliminaron '.$deleted.' órdenes vacías del '.CarbonImmutable::parse($data['from'])->format('d/m/Y').' al '.CarbonImmutable::parse($data['to'])->format('d/m/Y').'.';
         if ($protected > 0) {
             $message .= " Se conservaron {$protected} órdenes con resultados o vínculos clínicos.";
+        }
+
+        return back()->with('success', $message);
+    }
+
+    public function removeIncompleteByDateRange(Request $request)
+    {
+        $data = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
+        ]);
+
+        [$deleted, $protected] = DB::transaction(function () use ($data) {
+            $orders = LaboratoryOrder::query()
+                ->with('items')
+                ->whereRaw('COALESCE(DATE(sampled_at), DATE(created_at)) BETWEEN ? AND ?', [$data['from'], $data['to']])
+                ->whereHas('patient', fn ($patient) => $patient->when(
+                    CurrentSede::id(), fn ($query, $sedeId) => $query->where('sede_id', $sedeId)
+                ))
+                ->where(function ($query) {
+                    $query->whereDoesntHave('items')
+                        ->orWhereHas('items', fn ($items) => $items->whereNull('completed_at'));
+                })
+                ->lockForUpdate()
+                ->get();
+
+            $deleted = 0;
+            $protected = 0;
+
+            foreach ($orders as $order) {
+                $itemIds = $order->items->pluck('id');
+                $hasReferences = $itemIds->isNotEmpty() && (
+                    (Schema::hasTable('initial_history_laboratory_results') && DB::table('initial_history_laboratory_results')->whereIn('laboratory_order_item_id', $itemIds)->exists())
+                    || (Schema::hasTable('nutrition_assessment_laboratory_results') && DB::table('nutrition_assessment_laboratory_results')->whereIn('laboratory_order_item_id', $itemIds)->exists())
+                    || (Schema::hasTable('viral_investigation_laboratory_results') && DB::table('viral_investigation_laboratory_results')->whereIn('laboratory_order_item_id', $itemIds)->exists())
+                    || (Schema::hasTable('mis_assessments') && DB::table('mis_assessments')->where(function ($query) use ($itemIds) {
+                        if (Schema::hasColumn('mis_assessments', 'albumin_result_id')) {
+                            $query->whereIn('albumin_result_id', $itemIds);
+                        }
+                        if (Schema::hasColumn('mis_assessments', 'transferrin_result_id')) {
+                            $query->orWhereIn('transferrin_result_id', $itemIds);
+                        }
+                    })->exists())
+                );
+
+                if ($hasReferences) {
+                    $protected++;
+                    continue;
+                }
+
+                $order->delete();
+                $deleted++;
+            }
+
+            return [$deleted, $protected];
+        });
+
+        $message = 'Se eliminaron '.$deleted.' órdenes incompletas del '.CarbonImmutable::parse($data['from'])->format('d/m/Y').' al '.CarbonImmutable::parse($data['to'])->format('d/m/Y').'. Los resultados parciales de esas órdenes también se eliminaron.';
+        if ($protected > 0) {
+            $message .= " Se conservaron {$protected} órdenes vinculadas a datos clínicos.";
         }
 
         return back()->with('success', $message);
