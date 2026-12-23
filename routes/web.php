@@ -127,6 +127,7 @@ Route::middleware(['auth', 'ensure.sede'])->group(function () {
     Route::put('catalogo-medicamentos', [MedicationCatalogController::class, 'update'])->name('medication-catalog.update');
     Route::get('catalogo-medicamentos/buscar', [MedicationCatalogController::class, 'search'])->name('medication-catalog.search');
 
+    Route::get('laboratory/orders/generated', [LaboratoryOrderController::class, 'generatedOrdersIndex'])->name('laboratory.orders.generated-index');
     Route::get('laboratory/orders/create', [LaboratoryOrderController::class, 'create'])->name('laboratory.orders.create');
     Route::post('laboratory/orders', [LaboratoryOrderController::class, 'store'])->name('laboratory.orders.store');
     Route::post('laboratory/orders/import', [LaboratoryOrderController::class, 'import'])->name('laboratory.orders.import');

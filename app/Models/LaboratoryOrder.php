@@ -21,6 +21,7 @@ class LaboratoryOrder extends Model
         'provenance',
         'status',
         'validated_by_user_id',
+        'generated_by_user_id',
     ];
 
     protected $casts = ['sampled_at' => 'date'];
@@ -43,5 +44,10 @@ class LaboratoryOrder extends Model
     public function validator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'validated_by_user_id');
+    }
+
+    public function generator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'generated_by_user_id');
     }
 }

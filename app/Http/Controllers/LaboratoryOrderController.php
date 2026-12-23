@@ -27,7 +27,7 @@ class LaboratoryOrderController extends Controller
     public function __construct()
     {
         $this->middleware('role:superadmin');
-        $this->middleware('permission:laboratory.results.view')->only(['results', 'export', 'show', 'pdf', 'bulkPdf']);
+        $this->middleware('permission:laboratory.results.view')->only(['results', 'export', 'show', 'pdf', 'bulkPdf', 'generatedOrdersIndex']);
         $this->middleware('permission:laboratory.orders.create')->only(['create', 'store', 'import']);
         $this->middleware('permission:laboratory.results.update')->only(['updateResults', 'quickUpdateResults', 'bulkUpdate', 'bulkDestroyEmpty', 'removeDuplicates', 'removeWrongSequence', 'removeEmptyByDate']);
     }
@@ -79,8 +79,9 @@ class LaboratoryOrderController extends Controller
             'schedules.*.period' => 'required|in:M,B,T,S',
         ]);
 
-        DB::transaction(function () use ($data) {
-            Patient::whereIn('id', $data['patient_ids'])->get()->each(function (Patient $patient) use ($data) {
+        $generatedByUserId = $request->user()->id;
+        DB::transaction(function () use ($data, $generatedByUserId) {
+            Patient::whereIn('id', $data['patient_ids'])->get()->each(function (Patient $patient) use ($data, $generatedByUserId) {
                 foreach (collect($data['schedules'])->unique(fn (array $schedule) => $schedule['sampled_at'].'-'.$schedule['period']) as $schedule) {
                     $order = LaboratoryOrder::create([
                         'patient_id' => $patient->id,
@@ -89,6 +90,7 @@ class LaboratoryOrderController extends Controller
                         'period' => $schedule['period'],
                         'sampled_at' => $schedule['sampled_at'],
                         'provenance' => 'FISSAL',
+                        'generated_by_user_id' => $generatedByUserId,
                     ]);
 
                     $frequencies = $this->includedFrequencies($schedule['period']);
@@ -152,8 +154,9 @@ class LaboratoryOrderController extends Controller
         $unchanged = 0;
         $skipped = 0;
         $allowedPeriods = ['M', 'B', 'T', 'S'];
+        $generatedByUserId = $request->user()->id;
 
-        DB::transaction(function () use ($rows, $indexes, $testsByColumn, &$imported, &$unchanged, &$skipped, $allowedPeriods) {
+        DB::transaction(function () use ($rows, $indexes, $testsByColumn, &$imported, &$unchanged, &$skipped, $allowedPeriods, $generatedByUserId) {
             foreach ($rows as $row) {
                 $valueAt = fn (string $column) => trim((string) ($row[$indexes[$column] ?? -1] ?? ''));
                 $dni = $valueAt('dni');
@@ -201,6 +204,7 @@ class LaboratoryOrderController extends Controller
                         'sampled_at' => $date,
                         'provenance' => 'FISSAL',
                         'status' => 'pending',
+                        'generated_by_user_id' => $generatedByUserId,
                     ]);
                 }
 
@@ -366,6 +370,37 @@ class LaboratoryOrderController extends Controller
         $allFilteredOrderIds = (clone $this->filteredResultsQuery($request))->pluck('laboratory_orders.id');
 
         return view('laboratory.results.index', compact('orders', 'allFilteredOrderIds'));
+    }
+
+    public function generatedOrdersIndex(Request $request)
+    {
+        $filters = $request->validate([
+            'from' => ['nullable', 'required_with:to', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'required_with:from', 'date_format:Y-m-d', 'after_or_equal:from'],
+            'q' => ['nullable', 'string', 'max:255'],
+            'period' => ['nullable', Rule::in(['M', 'B', 'T', 'S'])],
+        ]);
+
+        $orders = LaboratoryOrder::query()
+            ->with(['patient:id,dni,medical_history_number,sede_id', 'generator:id,name'])
+            ->withCount('items')
+            ->withCount(['items as completed_items_count' => fn ($items) => $items->whereNotNull('completed_at')])
+            ->when($filters['from'] ?? null, fn ($query, $from) => $query->whereDate('created_at', '>=', $from))
+            ->when($filters['to'] ?? null, fn ($query, $to) => $query->whereDate('created_at', '<=', $to))
+            ->when($filters['period'] ?? null, fn ($query, $period) => $query->where('period', $period))
+            ->when($filters['q'] ?? null, function ($query, $search) {
+                $query->where(function ($query) use ($search) {
+                    $query->where('patient_name', 'like', '%'.$search.'%')
+                        ->orWhereHas('patient', fn ($patient) => $patient
+                            ->where('dni', 'like', '%'.$search.'%')
+                            ->orWhere('medical_history_number', 'like', '%'.$search.'%'));
+                });
+            })
+            ->when(CurrentSede::id(), fn ($query, $sedeId) => $query->whereHas('patient', fn ($patient) => $patient->where('sede_id', $sedeId)))
+            ->orderByDesc('created_at')->orderByDesc('id')
+            ->paginate(25)->withQueryString();
+
+        return view('laboratory.orders.generated-index', compact('orders'));
     }
 
     private function filteredResultsQuery(Request $request)
@@ -639,18 +674,14 @@ class LaboratoryOrderController extends Controller
     public function removeEmptyByDate(Request $request)
     {
         $data = $request->validate([
-            'date' => ['required', 'date_format:Y-m-d'],
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
         ]);
 
         [$deleted, $protected] = DB::transaction(function () use ($data) {
             $orders = LaboratoryOrder::query()
                 ->with('items')
-                ->where(function ($query) use ($data) {
-                    $query->whereDate('sampled_at', $data['date'])
-                        ->orWhere(function ($query) use ($data) {
-                            $query->whereNull('sampled_at')->whereDate('created_at', $data['date']);
-                        });
-                })
+                ->whereRaw('COALESCE(DATE(sampled_at), DATE(created_at)) BETWEEN ? AND ?', [$data['from'], $data['to']])
                 ->whereHas('patient', fn ($patient) => $patient->when(
                     CurrentSede::id(), fn ($query, $sedeId) => $query->where('sede_id', $sedeId)
                 ))
@@ -692,7 +723,7 @@ class LaboratoryOrderController extends Controller
             return [$deleted, $protected];
         });
 
-        $message = "Se eliminaron {$deleted} órdenes vacías del ".CarbonImmutable::parse($data['date'])->format('d/m/Y').'.';
+        $message = 'Se eliminaron '.$deleted.' órdenes vacías del '.CarbonImmutable::parse($data['from'])->format('d/m/Y').' al '.CarbonImmutable::parse($data['to'])->format('d/m/Y').'.';
         if ($protected > 0) {
             $message .= " Se conservaron {$protected} órdenes con resultados o vínculos clínicos.";
         }

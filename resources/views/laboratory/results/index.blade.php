@@ -152,8 +152,9 @@ document.querySelectorAll('.quick-result[data-test="Hematocrito"]').forEach((hem
 <form method="POST" action="{{ route('laboratory.results.remove-empty-by-date') }}" class="mb-3 d-flex flex-wrap gap-2 align-items-end">
  @csrf
  @method('DELETE')
- <div><label for="delete-empty-laboratory-date" class="form-label filter-label mb-1">Eliminar órdenes vacías por fecha</label><input id="delete-empty-laboratory-date" type="date" name="date" value="{{ request('date') }}" class="form-control" required></div>
- <button class="btn btn-outline-danger rounded-pill px-4" onclick="return confirm('¿Eliminar las órdenes vacías del día seleccionado? Las órdenes con resultados o vínculos clínicos se conservarán.')"><i class="bi bi-calendar-x me-2"></i>Eliminar por fecha</button>
+ <div><label for="delete-empty-laboratory-from" class="form-label filter-label mb-1">Desde</label><input id="delete-empty-laboratory-from" type="date" name="from" value="{{ request('from', request('date')) }}" class="form-control" required></div>
+ <div><label for="delete-empty-laboratory-to" class="form-label filter-label mb-1">Hasta</label><input id="delete-empty-laboratory-to" type="date" name="to" value="{{ request('to', request('date')) }}" class="form-control" required></div>
+ <button class="btn btn-outline-danger rounded-pill px-4" onclick="return confirm('¿Eliminar las órdenes vacías dentro del rango seleccionado? Las órdenes con resultados o vínculos clínicos se conservarán.')"><i class="bi bi-calendar-range me-2"></i>Eliminar por rango</button>
  <span class="small text-muted">Solo elimina órdenes sin resultados ni vínculos clínicos.</span>
 </form>
 <form method="POST" action="{{ route('laboratory.results.remove-duplicates') }}" class="mb-3">
