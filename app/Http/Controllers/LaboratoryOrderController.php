@@ -29,7 +29,7 @@ class LaboratoryOrderController extends Controller
         $this->middleware('role:superadmin');
         $this->middleware('permission:laboratory.results.view')->only(['results', 'export', 'show', 'pdf', 'bulkPdf', 'generatedOrdersIndex', 'trashedOrdersIndex']);
         $this->middleware('permission:laboratory.orders.create')->only(['create', 'store', 'import', 'confirmLegacyImport']);
-        $this->middleware('permission:laboratory.results.update')->only(['updateResults', 'quickUpdateResults', 'bulkUpdate', 'bulkDestroyEmpty', 'removeDuplicates', 'removeWrongSequence', 'removeEmptyByDate', 'removeIncompleteByDateRange', 'restoreTrashedOrder']);
+        $this->middleware('permission:laboratory.results.update')->only(['updateResults', 'quickUpdateResults', 'bulkUpdate', 'bulkDestroyEmpty', 'removeDuplicates', 'removeWrongSequence', 'removeEmptyByDate', 'removeIncompleteByDateRange', 'restoreTrashedOrder', 'generateMissingResults']);
     }
 
     public function create(Request $request)
@@ -665,11 +665,7 @@ class LaboratoryOrderController extends Controller
             ->groupBy(fn (LaboratoryOrderItem $item) => $item->test_id)
             ->map(fn ($items) => $items->first());
 
-        $testsWithAutomaticVariation = [
-            'Urea pre diálisis', 'Urea post diálisis', 'Cloro', 'Sodio', 'Potasio',
-            'Calcio total', 'Fósforo inorgánico (fosfato)', 'Albúmina', 'Hierro',
-            'Ferritina', 'Transferrina', 'Parathormona (PTH)',
-        ];
+        $testsWithAutomaticVariation = $this->automaticVariationTestNames();
 
         if (auth()->user()?->can('laboratory.results.update')) {
             DB::transaction(function () use ($laboratoryOrder, $previousResults, $testsWithAutomaticVariation) {
@@ -706,6 +702,60 @@ class LaboratoryOrderController extends Controller
             && in_array($item->test?->name, $this->excludedTestsForPeriod('T'), true));
 
         return view('laboratory.results.show', ['order' => $laboratoryOrder, 'items' => $formItems, 'previousResults' => $previousResults]);
+    }
+
+    private function automaticVariationTestNames(): array
+    {
+        return [
+            'Urea pre diálisis', 'Urea post diálisis', 'Cloro', 'Sodio', 'Potasio',
+            'Calcio total', 'Fósforo inorgánico (fosfato)', 'Albúmina', 'Hierro',
+            'Ferritina', 'Transferrina', 'Parathormona (PTH)',
+        ];
+    }
+
+    public function generateMissingResults(LaboratoryOrder $laboratoryOrder)
+    {
+        $laboratoryOrder->load(['items.test', 'patient']);
+        $automaticTestNames = $this->automaticVariationTestNames();
+        $previousResults = LaboratoryOrderItem::query()
+            ->with(['test', 'order:id,patient_id,sampled_at,created_at'])
+            ->whereHas('order', fn ($query) => $query->where('patient_id', $laboratoryOrder->patient_id)
+                ->where('id', '<>', $laboratoryOrder->id))
+            ->whereNotNull('result_value')->where('result_value', '<>', '')
+            ->get()
+            ->filter(fn (LaboratoryOrderItem $item) => $item->order !== null)
+            ->sortByDesc(fn (LaboratoryOrderItem $item) => ($item->order->sampled_at?->format('Y-m-d') ?? $item->order->created_at->format('Y-m-d')).'-'.str_pad((string) $item->id, 12, '0', STR_PAD_LEFT))
+            ->groupBy('test_id')
+            ->map(fn ($items) => $items->first());
+
+        $generated = 0;
+        DB::transaction(function () use ($laboratoryOrder, $automaticTestNames, $previousResults, &$generated) {
+            $lockedOrder = LaboratoryOrder::query()->lockForUpdate()->findOrFail($laboratoryOrder->id);
+            $items = $lockedOrder->items()->with('test')->lockForUpdate()->get();
+            foreach ($items as $item) {
+                if (! in_array($item->test?->name, $automaticTestNames, true)
+                    || filled($item->result_value)
+                    || $item->completed_at !== null
+                    || filled($item->result_notes)) {
+                    continue;
+                }
+
+                $previousValue = str_replace(',', '.', trim((string) ($previousResults->get($item->test_id)?->result_value ?? '')));
+                if (! is_numeric($previousValue)) continue;
+
+                $item->update([
+                    'result_value' => $this->generatedPreviousResult($item->test->name, (float) $previousValue),
+                    'completed_at' => now(),
+                ]);
+                $generated++;
+            }
+
+            $lockedOrder->update(['status' => $lockedOrder->items()->whereNull('completed_at')->exists() ? 'pending' : 'completed']);
+        });
+
+        return back()->with('success', $generated
+            ? "Se generaron {$generated} resultado(s) faltante(s). Los resultados existentes se conservaron."
+            : 'No hay campos vacíos con resultados anteriores disponibles para generar.');
     }
 
     private function generatedPreviousResult(string $testName, float $previousValue): string

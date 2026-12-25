@@ -141,6 +141,7 @@ Route::middleware(['auth', 'ensure.sede'])->group(function () {
     Route::get('laboratory/results/export/excel', [LaboratoryOrderController::class, 'export'])->name('laboratory.results.export');
     Route::get('laboratory/results/{laboratoryOrder}', [LaboratoryOrderController::class, 'show'])->name('laboratory.results.show');
     Route::get('laboratory/results/{laboratoryOrder}/pdf', [LaboratoryOrderController::class, 'pdf'])->name('laboratory.results.pdf');
+    Route::post('laboratory/results/{laboratoryOrder}/generate-missing', [LaboratoryOrderController::class, 'generateMissingResults'])->name('laboratory.results.generate-missing')->middleware('permission:laboratory.results.update');
     Route::post('laboratory/results/pdf/bulk', [LaboratoryOrderController::class, 'bulkPdf'])->name('laboratory.results.bulk-pdf');
     Route::patch('laboratory/results/bulk', [LaboratoryOrderController::class, 'bulkUpdate'])->name('laboratory.results.bulk-update');
     Route::delete('laboratory/results/bulk', [LaboratoryOrderController::class, 'bulkDestroyEmpty'])->name('laboratory.results.bulk-destroy-empty')->middleware('permission:laboratory.results.update');
