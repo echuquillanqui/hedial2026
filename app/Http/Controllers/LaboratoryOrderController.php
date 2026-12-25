@@ -507,8 +507,10 @@ class LaboratoryOrderController extends Controller
             ->paginate(15)->withQueryString();
 
         $allFilteredOrderIds = (clone $this->filteredResultsQuery($request))->pluck('laboratory_orders.id');
+        $showTgoTgpColumns = ! in_array($request->query('period'), ['M', 'T'], true);
+        $testsExcludedFromTrimestral = $this->excludedTestsForPeriod('T');
 
-        return view('laboratory.results.index', compact('orders', 'allFilteredOrderIds'));
+        return view('laboratory.results.index', compact('orders', 'allFilteredOrderIds', 'showTgoTgpColumns', 'testsExcludedFromTrimestral'));
     }
 
     public function generatedOrdersIndex(Request $request)
