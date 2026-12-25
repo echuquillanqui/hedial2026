@@ -29,7 +29,7 @@ class LaboratoryOrderController extends Controller
         $this->middleware('role:superadmin');
         $this->middleware('permission:laboratory.results.view')->only(['results', 'export', 'show', 'pdf', 'bulkPdf', 'generatedOrdersIndex', 'trashedOrdersIndex']);
         $this->middleware('permission:laboratory.orders.create')->only(['create', 'store', 'import', 'confirmLegacyImport']);
-        $this->middleware('permission:laboratory.results.update')->only(['updateResults', 'quickUpdateResults', 'bulkUpdate', 'bulkDestroyEmpty', 'removeDuplicates', 'removeWrongSequence', 'removeEmptyByDate', 'removeIncompleteByDateRange', 'restoreTrashedOrder', 'generateMissingResults']);
+        $this->middleware('permission:laboratory.results.update')->only(['updateResults', 'quickUpdateResults', 'bulkUpdate', 'bulkDestroyEmpty', 'removeDuplicates', 'removeWrongSequence', 'removeEmptyByDate', 'removeIncompleteByDateRange', 'restoreTrashedOrder', 'bulkGenerateMissingResults']);
     }
 
     public function create(Request $request)
@@ -713,12 +713,36 @@ class LaboratoryOrderController extends Controller
         ];
     }
 
-    public function generateMissingResults(LaboratoryOrder $laboratoryOrder)
+    public function bulkGenerateMissingResults(Request $request)
     {
-        $laboratoryOrder->load(['items.test', 'patient']);
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:255'],
+            'date' => ['nullable', 'date_format:Y-m-d'],
+            'month' => ['nullable', 'date_format:Y-m'],
+            'period' => ['nullable', Rule::in(['M', 'B', 'T', 'S'])],
+            'status' => ['nullable', Rule::in(['pending', 'completed'])],
+            'sequence' => ['nullable', Rule::in(['L-M-V', 'M-J-S'])],
+        ]);
+
+        $orders = $this->filteredResultsQuery($request)->get();
         $automaticTestNames = $this->automaticVariationTestNames();
+        $generated = 0;
+
+        foreach ($orders as $order) {
+            $generated += $this->fillMissingResultsFromHistory($order, $automaticTestNames);
+        }
+
+        $message = $generated
+            ? "Se generaron {$generated} resultado(s) faltante(s) en {$orders->count()} orden(es). Los resultados existentes se conservaron."
+            : 'No hay campos vacíos con resultados anteriores disponibles en las órdenes filtradas.';
+
+        return back()->with('success', $message);
+    }
+
+    private function fillMissingResultsFromHistory(LaboratoryOrder $laboratoryOrder, array $automaticTestNames): int
+    {
         $previousResults = LaboratoryOrderItem::query()
-            ->with(['test', 'order:id,patient_id,sampled_at,created_at'])
+            ->with('order:id,patient_id,sampled_at,created_at')
             ->whereHas('order', fn ($query) => $query->where('patient_id', $laboratoryOrder->patient_id)
                 ->where('id', '<>', $laboratoryOrder->id))
             ->whereNotNull('result_value')->where('result_value', '<>', '')
@@ -736,9 +760,7 @@ class LaboratoryOrderController extends Controller
                 if (! in_array($item->test?->name, $automaticTestNames, true)
                     || filled($item->result_value)
                     || $item->completed_at !== null
-                    || filled($item->result_notes)) {
-                    continue;
-                }
+                    || filled($item->result_notes)) continue;
 
                 $previousValue = str_replace(',', '.', trim((string) ($previousResults->get($item->test_id)?->result_value ?? '')));
                 if (! is_numeric($previousValue)) continue;
@@ -753,9 +775,7 @@ class LaboratoryOrderController extends Controller
             $lockedOrder->update(['status' => $lockedOrder->items()->whereNull('completed_at')->exists() ? 'pending' : 'completed']);
         });
 
-        return back()->with('success', $generated
-            ? "Se generaron {$generated} resultado(s) faltante(s). Los resultados existentes se conservaron."
-            : 'No hay campos vacíos con resultados anteriores disponibles para generar.');
+        return $generated;
     }
 
     private function generatedPreviousResult(string $testName, float $previousValue): string

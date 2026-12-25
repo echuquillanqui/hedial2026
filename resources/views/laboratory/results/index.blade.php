@@ -55,7 +55,17 @@
    </form>
   </div>
  </div>
- <form method="POST" action="{{ route('laboratory.results.bulk-pdf') }}">@csrf
+  @can('laboratory.results.update')
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+   <small class="text-muted">Generará resultados faltantes en las {{ $orders->total() }} órdenes que coinciden con los filtros.</small>
+   <form method="POST" action="{{ route('laboratory.results.bulk-generate-missing') }}" onsubmit="return confirm('¿Generar los resultados faltantes de todas las órdenes filtradas? Los resultados importados o escritos se conservarán.')">
+    @csrf
+    @foreach(request()->only(['q', 'date', 'month', 'period', 'status', 'sequence']) as $key => $value)<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endforeach
+    <button type="submit" class="btn btn-primary rounded-pill px-4"><i class="bi bi-magic me-2"></i>Generar faltantes en lote</button>
+   </form>
+  </div>
+  @endcan
+  <form method="POST" action="{{ route('laboratory.results.bulk-pdf') }}">@csrf
  <template x-if="selectAllFiltered"><input type="hidden" name="select_all_filtered" value="1"></template>
  @foreach(request()->only(['q', 'date', 'month', 'period', 'status', 'sequence']) as $key => $value)
   <input type="hidden" name="{{ $key }}" value="{{ $value }}" :disabled="!selectAllFiltered">
@@ -82,7 +92,7 @@
   @php($quickItem=$order->items->first(fn($item)=>$item->test?->name===$quickTestName && !($order->period==="T" && in_array($quickTestName,["Aspartato aminotransferasa (AST/TGO)","Alanina aminotransferasa (ALT/TGP)"],true))))
  <td>@if($quickItem)<div class="quick-result" data-url="{{ route('laboratory.results.quick-update',$order) }}" data-item="{{ $quickItem->id }}" data-test="{{ $quickTestName }}"><input class="form-control form-control-sm quick-result-input" type="text" inputmode="decimal" value="{{ $quickItem->result_value }}" aria-label="{{ $quickTestName }} para {{ $order->patient_name }}" title="Se guarda automáticamente al salir del campo"><span class="quick-result-status" aria-live="polite"></span></div>@else<span class="text-muted">—</span>@endif</td>
  @endforeach
- <td><span class="status {{ $order->status }}">{{ $order->status==='completed'?'Completado':'Pendiente' }}</span></td><td class="text-end"><div class="d-inline-flex gap-1 align-items-center">@can('laboratory.results.update')<form method="POST" action="{{ route('laboratory.results.generate-missing',$order) }}" onsubmit="return confirm('¿Generar solo los resultados vacíos de esta orden usando los resultados anteriores? Los valores ya importados o escritos se conservarán.')">@csrf<button type="submit" class="btn btn-sm btn-outline-primary" title="Generar resultados faltantes"><i class="bi bi-magic me-1"></i>Generar</button></form>@endcan<a href="{{ route('laboratory.results.show',$order) }}" class="btn btn-sm btn-outline-success" title="Ver y actualizar"><i class="bi bi-pencil-square"></i></a> <a target="_blank" href="{{ route('laboratory.results.pdf',$order) }}" class="btn btn-sm btn-outline-dark" title="PDF"><i class="bi bi-file-earmark-pdf"></i></a></div></td></tr>
+ <td class="text-end"><a href="{{ route('laboratory.results.show',$order) }}" class="btn btn-sm btn-outline-success" title="Ver y actualizar"><i class="bi bi-pencil-square"></i></a> <a target="_blank" href="{{ route('laboratory.results.pdf',$order) }}" class="btn btn-sm btn-outline-dark" title="PDF"><i class="bi bi-file-earmark-pdf"></i></a></td></tr>
  @empty<tr><td colspan="8" class="text-center py-5 text-muted">No hay órdenes para mostrar.</td></tr>@endforelse
  </tbody></table></div></div></form><div class="mt-3">{{ $orders->links() }}</div>
 </div>
