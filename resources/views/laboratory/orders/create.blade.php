@@ -178,7 +178,7 @@ function laboratoryBatchForm({ tests, initialSchedules, initialPatients, allPati
         removeSchedule(index) { if (this.schedules.length > 1) this.schedules.splice(index, 1); },
         periodName(period) { return { M: 'Mensual', B: 'Bimestral', T: 'Trimestral', S: 'Semestral' }[period]; },
         periodIncludes(period, frequency) { const periods = ['M', 'B', 'T', 'S']; return periods.indexOf(frequency) <= periods.indexOf(period); },
-        testsFor(period) { const frequencies = { M: ['M'], B: ['M', 'B'], T: ['M', 'B', 'T'], S: ['M', 'B', 'T', 'S'] }[period] || []; return this.tests.filter(test => frequencies.includes(test.frequency)); },
+        testsFor(period) { const frequencies = { M: ['M'], B: ['M', 'B'], T: ['M', 'B', 'T'], S: ['M', 'B', 'T', 'S'] }[period] || []; return this.tests.filter(test => frequencies.includes(test.frequency) && !(period === 'T' && ['Aspartato aminotransferasa (AST/TGO)', 'Alanina aminotransferasa (ALT/TGP)'].includes(test.name))); },
         normalize(value) { return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); },
         matchesPatient(value) { return this.normalize(value).includes(this.normalize(this.patientQuery)); },
         get visiblePatientInputs() { return [...document.querySelectorAll('[data-patient-search]')].filter(input => this.matchesPatient(input.dataset.patientSearch)); },

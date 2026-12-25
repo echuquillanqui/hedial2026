@@ -96,6 +96,7 @@ class LaboratoryOrderController extends Controller
                     $frequencies = $this->includedFrequencies($schedule['period']);
                     $items = Test::where('is_fissal', true)
                         ->whereIn('frequency', $frequencies)
+                        ->whereNotIn('name', $this->excludedTestsForPeriod($schedule['period']))
                         ->pluck('id')
                         ->map(fn ($id) => ['test_id' => $id])
                         ->all();
@@ -119,6 +120,13 @@ class LaboratoryOrderController extends Controller
             'T' => ['M', 'B', 'T'],
             'S' => ['M', 'B', 'T', 'S'],
         };
+    }
+
+    private function excludedTestsForPeriod(string $period): array
+    {
+        return $period === 'T'
+            ? ['Aspartato aminotransferasa (AST/TGO)', 'Alanina aminotransferasa (ALT/TGP)']
+            : [];
     }
 
     private function doctors(): Builder
@@ -195,7 +203,8 @@ class LaboratoryOrderController extends Controller
                 }
                 $patient = $matchedPatients->first();
 
-                $frequencyIds = $testsByColumn->filter(fn (Test $test) => in_array($test->frequency, $this->includedFrequencies($period), true))->pluck('id');
+                $frequencyIds = $testsByColumn->filter(fn (Test $test) => in_array($test->frequency, $this->includedFrequencies($period), true)
+                    && ! in_array($test->name, $this->excludedTestsForPeriod($period), true))->pluck('id');
                 $resultColumns = $indexes->keys()->filter(fn ($column) => $testsByColumn->has($column));
                 $order = LaboratoryOrder::query()
                     ->where('patient_id', $patient->id)
@@ -344,7 +353,10 @@ class LaboratoryOrderController extends Controller
                 if (! $order) {
                     $order = LaboratoryOrder::create(['patient_id' => $patient->id, 'patient_name' => $patient->full_name, 'period' => $payload['period'], 'sampled_at' => $payload['date'], 'provenance' => 'FISSAL', 'status' => 'pending', 'generated_by_user_id' => $request->user()->id]);
                 }
-                $includedTestIds = Test::query()->where('is_fissal', true)->whereIn('frequency', $this->includedFrequencies($payload['period']))->pluck('id');
+                $includedTestIds = Test::query()->where('is_fissal', true)
+                    ->whereIn('frequency', $this->includedFrequencies($payload['period']))
+                    ->whereNotIn('name', $this->excludedTestsForPeriod($payload['period']))
+                    ->pluck('id');
                 $existingTestIds = $order->items()->pluck('test_id');
                 $missingTestIds = $includedTestIds->diff($existingTestIds)->map(fn ($testId) => ['test_id' => $testId])->all();
                 if ($missingTestIds !== []) $order->items()->createMany($missingTestIds);
@@ -372,6 +384,7 @@ class LaboratoryOrderController extends Controller
         $date = $sampledAt->toDateString();
         $tests = Test::query()->where('is_fissal', true)
             ->whereIn('frequency', $this->includedFrequencies($period))
+            ->whereNotIn('name', $this->excludedTestsForPeriod($period))
             ->orderBy('area_id')->orderBy('id')->get(['id', 'name', 'reference_value']);
         $patients = Patient::query()->active()
             ->whereHas('laboratoryOrders', fn ($orders) => $orders
@@ -689,7 +702,10 @@ class LaboratoryOrderController extends Controller
         // The results were just updated; reload the relation before rendering the form.
         $laboratoryOrder->load(['items.test.area', 'validator']);
 
-        return view('laboratory.results.show', ['order' => $laboratoryOrder, 'previousResults' => $previousResults]);
+        $formItems = $laboratoryOrder->items->reject(fn ($item) => $laboratoryOrder->period === 'T'
+            && in_array($item->test?->name, $this->excludedTestsForPeriod('T'), true));
+
+        return view('laboratory.results.show', ['order' => $laboratoryOrder, 'items' => $formItems, 'previousResults' => $previousResults]);
     }
 
     private function generatedPreviousResult(string $testName, float $previousValue): string
