@@ -498,6 +498,10 @@ class LaboratoryOrderController extends Controller
 
     public function results(Request $request)
     {
+        if (! $request->filled('date') && ! $request->filled('month')) {
+            $request->merge(['month' => now()->format('Y-m')]);
+        }
+
         $orders = $this->filteredResultsQuery($request)
             ->with(['patient', 'items.test.area'])
             ->paginate(15)->withQueryString();
