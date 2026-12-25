@@ -654,7 +654,8 @@ class LaboratoryOrderController extends Controller
 
         $testsWithAutomaticVariation = [
             'Urea pre diálisis', 'Urea post diálisis', 'Cloro', 'Sodio', 'Potasio',
-            'Calcio total', 'Fósforo inorgánico (fosfato)',
+            'Calcio total', 'Fósforo inorgánico (fosfato)', 'Albúmina', 'Hierro',
+            'Ferritina', 'Transferrina', 'Parathormona (PTH)',
         ];
 
         if (auth()->user()?->can('laboratory.results.update')) {
@@ -697,6 +698,11 @@ class LaboratoryOrderController extends Controller
             'Potasio' => [0.21, 0.67],
             'Calcio total' => [0.17, 0.57],
             'Fósforo inorgánico (fosfato)' => [0.15, 0.64],
+            'Albúmina' => [0.72, 0.72],
+            'Hierro' => [2.37, 2.37],
+            'Ferritina' => [100, 150],
+            'Transferrina' => [2, 5],
+            'Parathormona (PTH)' => [2, 9],
         ];
         $hasSpecificRange = isset($ranges[$testName]);
         $range = $ranges[$testName] ?? [0.8, 1.3];
