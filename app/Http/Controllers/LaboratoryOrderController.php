@@ -129,6 +129,21 @@ class LaboratoryOrderController extends Controller
             : [];
     }
 
+    private function hasPendingScheduledItems(LaboratoryOrder $order): bool
+    {
+        $items = $order->items();
+        if ($order->period === 'T') {
+            $items->whereHas('test', fn (Builder $query) => $query->whereNotIn('name', $this->excludedTestsForPeriod('T')));
+        }
+
+        return $items->whereNull('completed_at')->exists();
+    }
+
+    private function refreshOrderStatus(LaboratoryOrder $order): void
+    {
+        $order->update(['status' => $this->hasPendingScheduledItems($order) ? 'pending' : 'completed']);
+    }
+
     private function doctors(): Builder
     {
         return User::query()
@@ -248,8 +263,7 @@ class LaboratoryOrderController extends Controller
                     $imported++;
                 }
 
-                $hasPending = $order->items()->whereNull('completed_at')->exists();
-                $order->update(['status' => $hasPending ? 'pending' : 'completed']);
+                $this->refreshOrderStatus($order);
             }
         });
 
@@ -366,7 +380,7 @@ class LaboratoryOrderController extends Controller
                     $item->update(['result_value' => $result['value'], 'completed_at' => now()]);
                     $imported++;
                 }
-                $order->update(['status' => $order->items()->whereNull('completed_at')->exists() ? 'pending' : 'completed']);
+                $this->refreshOrderStatus($order);
             }
         });
 
@@ -474,8 +488,7 @@ class LaboratoryOrderController extends Controller
                 })->all();
 
                 if ($order) {
-                    $hasPendingItems = $order->items()->whereNull('completed_at')->exists();
-                    $order->update(['status' => $hasPendingItems ? 'pending' : 'completed']);
+                    $this->refreshOrderStatus($order);
                 }
 
                 $exportRows[] = array_merge(
@@ -696,8 +709,7 @@ class LaboratoryOrderController extends Controller
                 ]);
             }
 
-                $hasPendingItems = $laboratoryOrder->items()->whereNull('completed_at')->exists();
-                $laboratoryOrder->update(['status' => $hasPendingItems ? 'pending' : 'completed']);
+                $this->refreshOrderStatus($laboratoryOrder);
             });
         }
 
@@ -778,7 +790,7 @@ class LaboratoryOrderController extends Controller
                 $generated++;
             }
 
-            $lockedOrder->update(['status' => $lockedOrder->items()->whereNull('completed_at')->exists() ? 'pending' : 'completed']);
+            $this->refreshOrderStatus($lockedOrder);
         });
 
         return $generated;
@@ -1295,12 +1307,8 @@ class LaboratoryOrderController extends Controller
             ]);
         }
 
-        $hasPending = LaboratoryOrderItem::where('laboratory_order_id', $laboratoryOrder->id)
-            ->whereNull('completed_at')
-            ->exists();
-
         $laboratoryOrder->update([
-            'status' => $hasPending ? 'pending' : 'completed',
+            'status' => $this->hasPendingScheduledItems($laboratoryOrder) ? 'pending' : 'completed',
             'validated_by_user_id' => $request->user()->id,
         ]);
 
@@ -1336,8 +1344,7 @@ class LaboratoryOrderController extends Controller
                 $updated++;
             }
 
-            $hasPendingItems = $laboratoryOrder->items()->whereNull('completed_at')->exists();
-            $laboratoryOrder->update(['status' => $hasPendingItems ? 'pending' : 'completed']);
+            $this->refreshOrderStatus($laboratoryOrder);
         });
 
         return back()->with('toastr', [
@@ -1400,9 +1407,8 @@ class LaboratoryOrderController extends Controller
             }
         });
 
-        $hasPending = $laboratoryOrder->items()->whereNull('completed_at')->exists();
         $laboratoryOrder->update([
-            'status' => $hasPending ? 'pending' : 'completed',
+            'status' => $this->hasPendingScheduledItems($laboratoryOrder) ? 'pending' : 'completed',
             'validated_by_user_id' => $request->user()->id,
         ]);
 
