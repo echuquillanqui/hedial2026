@@ -808,6 +808,12 @@ class LaboratoryOrderController extends Controller
     public function pdf(LaboratoryOrder $laboratoryOrder, LaboratorySealResolver $sealResolver)
     {
         $laboratoryOrder->load(['patient', 'items.test.area', 'validator']);
+        $itemsWithResults = $laboratoryOrder->items
+            ->filter(fn (LaboratoryOrderItem $item) => filled($item->result_value))
+            ->values();
+        abort_if($itemsWithResults->isEmpty(), 422, 'Esta orden no tiene resultados con valor para imprimir.');
+        $laboratoryOrder->setRelation('items', $itemsWithResults);
+
         return Pdf::loadView('laboratory.results.pdf', [
             'orders' => collect([$laboratoryOrder]),
             'laboratoryProfessional' => $sealResolver->resolve(),
@@ -833,6 +839,14 @@ class LaboratoryOrderController extends Controller
             $query->whereIn('laboratory_orders.id', $data['order_ids']);
         }
         $orders = $query->with(['patient', 'items.test.area', 'validator'])->get();
+        $orders = $orders->map(function (LaboratoryOrder $order) {
+            $itemsWithResults = $order->items
+                ->filter(fn (LaboratoryOrderItem $item) => filled($item->result_value))
+                ->values();
+            $order->setRelation('items', $itemsWithResults);
+
+            return $order;
+        })->filter(fn (LaboratoryOrder $order) => $order->items->isNotEmpty())->values();
         abort_if($orders->isEmpty(), 422, 'No hay órdenes de laboratorio para imprimir.');
         $laboratoryProfessional = $sealResolver->resolve();
 
