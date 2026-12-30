@@ -6,6 +6,9 @@
     window.rolesData = @json($roles->pluck('name'));
     window.permissionsData = @json($permissions->pluck('name'));
     window.sedesData = @json($sedes);
+    window.empresasData = @json($companies);
+    window.currentEmpresaId = @json(\App\Support\CurrentSede::model()?->empresa_id);
+    window.currentEmpresaName = @json(\App\Support\CurrentSede::model()?->empresa?->name);
     window.operationalAreasData = @json($operationalAreas);
 </script>
 
@@ -117,6 +120,9 @@
             rolesCatalog: window.rolesData || [],
             permissionsCatalog: window.permissionsData || [],
             sedesCatalog: window.sedesData || [],
+            companiesCatalog: window.empresasData || [],
+            currentEmpresaId: window.currentEmpresaId ? String(window.currentEmpresaId) : '',
+            currentEmpresaName: window.currentEmpresaName || '',
             operationalAreasCatalog: window.operationalAreasData || [],
             page: 1,
             perPage: 10,
@@ -156,6 +162,19 @@
                 return this.operationalAreasCatalog.filter(area => selectedSedes.has(String(area.sede_id)));
             },
 
+            get filteredSedes() {
+                const empresaId = String(this.currentUser.empresa_id || '');
+                return empresaId
+                    ? this.sedesCatalog.filter(sede => String(sede.empresa_id) === empresaId)
+                    : this.sedesCatalog;
+            },
+
+            syncCompanyAssignments() {
+                const allowedSedes = new Set(this.filteredSedes.map(sede => String(sede.id)));
+                this.currentUser.sedes_selected = (this.currentUser.sedes_selected || []).filter(id => allowedSedes.has(String(id)));
+                this.syncOperationalAreasWithSedes();
+            },
+
             syncOperationalAreasWithSedes() {
                 const allowedAreaIds = new Set(this.filteredOperationalAreas.map(area => String(area.id)));
                 this.currentUser.operational_areas_selected = (this.currentUser.operational_areas_selected || [])
@@ -171,8 +190,10 @@
                         sedes_selected: (user.sedes || []).map(s => String(s.id)),
                         operational_areas_selected: (user.operational_areas || []).map(a => String(a.id)),
                     }
-                    : { id: null, name: '', username: '', email: '', dni: '', profession: '', license_number: '', specialty_number: '', digital_seal_path: null, roles_selected: [], permissions_selected: [], sedes_selected: [], operational_areas_selected: [] };
+                    : { id: null, empresa_id: this.currentEmpresaId, name: '', username: '', email: '', dni: '', profession: '', license_number: '', specialty_number: '', digital_seal_path: null, roles_selected: [], permissions_selected: [], sedes_selected: [], operational_areas_selected: [] };
 
+                this.currentUser.empresa_id = this.currentUser.empresa_id ? String(this.currentUser.empresa_id) : '';
+                this.syncCompanyAssignments();
                 this.syncOperationalAreasWithSedes();
 
                 const modal = window.bootstrap.Modal.getOrCreateInstance(document.getElementById('userModal'));

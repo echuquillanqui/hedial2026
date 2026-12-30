@@ -6,6 +6,7 @@ use App\Models\Fua;
 use App\Models\FuaCorrection;
 use App\Models\FuaConfiguration;
 use App\Models\Order;
+use App\Support\CurrentSede;
 use App\Support\ClinicalService;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -31,13 +32,16 @@ class FuaNumberService
             throw new InvalidArgumentException('La FUA ordinaria requiere una orden.');
         }
         return DB::transaction(function () use ($type, $order): Fua {
-            $configuration = FuaConfiguration::query()->lockForUpdate()->firstOrFail();
+            $empresaId = $order?->sede?->empresa_id ?? CurrentSede::model()?->empresa_id;
+            $configuration = FuaConfiguration::forEmpresa($empresaId);
+            $configuration = FuaConfiguration::query()->whereKey($configuration->id)->lockForUpdate()->firstOrFail();
             [$seriesField, $counterField] = $this->fieldsFor($type);
             $correlative = (int) $configuration->{$counterField};
             $series = $configuration->{$seriesField};
             $number = $series.'-'.str_pad((string) $correlative, (int) $configuration->number_length, '0', STR_PAD_LEFT);
 
             $fua = Fua::create([
+                'empresa_id' => $empresaId ?? $configuration->empresa_id,
                 'order_id' => $order->id,
                 'responsible_user_id' => $order->assigned_professional_id,
                 'generated_by' => auth()->id(),
@@ -64,11 +68,14 @@ class FuaNumberService
         }
 
         return DB::transaction(function () use ($original): FuaCorrection {
-            $configuration = FuaConfiguration::query()->lockForUpdate()->firstOrFail();
+            $empresaId = $original->order?->sede?->empresa_id ?? CurrentSede::model()?->empresa_id;
+            $configuration = FuaConfiguration::forEmpresa($empresaId);
+            $configuration = FuaConfiguration::query()->whereKey($configuration->id)->lockForUpdate()->firstOrFail();
             $correlative = (int) $configuration->correction_next_number;
             $series = $configuration->correction_series;
 
             $correction = FuaCorrection::create([
+                'empresa_id' => $empresaId ?? $configuration->empresa_id,
                 'order_id' => $original->order_id,
                 'original_fua_id' => $original->id,
                 'responsible_user_id' => $original->responsible_user_id ?: $original->order?->assigned_professional_id,

@@ -5,7 +5,7 @@
     <div class="card shadow-sm border-0">
         <div class="card-body p-4">
             <h4 class="fw-bold mb-2">Seleccionar sede</h4>
-            <p class="text-muted mb-4">Tiene varias sedes asignadas. Elija una para continuar.</p>
+            <p class="text-muted mb-4">Elija la empresa y sede con la que trabajará.</p>
 
             <form action="{{ route('sede.store') }}" method="POST">
                 @csrf
@@ -14,7 +14,7 @@
                     <select name="sede_id" class="form-select" required>
                         <option value="">Seleccione...</option>
                         @foreach($sedes as $sede)
-                            <option value="{{ $sede->id }}">{{ $sede->name }}</option>
+                            <option value="{{ $sede->id }}">{{ $sede->empresa?->name }} — {{ $sede->name }}</option>
                         @endforeach
                     </select>
                     @error('sede_id')

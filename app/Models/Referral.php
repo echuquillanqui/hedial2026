@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Eloquent\Builder;
+use App\Support\CurrentSede;
 
 class Referral extends Model
 {
@@ -56,6 +58,12 @@ class Referral extends Model
      */
     protected static function booted()
     {
+        static::addGlobalScope('current_sede', function (Builder $query) {
+            if (CurrentSede::id()) {
+                $query->whereHas('patient', fn ($patient) => $patient->where('sede_id', CurrentSede::id()));
+            }
+        });
+
         static::creating(function ($referral) {
             $year = now()->year;
 

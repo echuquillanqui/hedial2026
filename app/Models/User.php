@@ -24,6 +24,7 @@ class User extends Authenticatable
      * @var array<int, string>
      */
     protected $fillable = [
+        'empresa_id',
         'name',
         'username',
         'email',
@@ -59,6 +60,11 @@ class User extends Authenticatable
     public function sedes(): BelongsToMany
     {
         return $this->belongsToMany(Sede::class)->withTimestamps();
+    }
+
+    public function empresa()
+    {
+        return $this->belongsTo(Empresa::class);
     }
 
     public function operationalAreas(): BelongsToMany

@@ -10,6 +10,7 @@ use App\Http\Controllers\NurseController;
 use App\Http\Controllers\ExtraMaterialController;
 use App\Http\Controllers\SedeController;
 use App\Http\Controllers\SedeSessionController;
+use App\Http\Controllers\EmpresaController;
 use App\Http\Controllers\OperationalAreaController;
 use App\Http\Controllers\CatalogController;
 use App\Http\Controllers\LaboratoryOrderController;
@@ -79,6 +80,7 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/mi-perfil', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/mi-perfil', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('/mi-perfil/contrasena', [ProfileController::class, 'updatePassword'])->name('profile.password.update');
+    Route::resource('empresas', EmpresaController::class)->only(['index', 'store', 'update']);
 });
 
 Route::middleware(['auth', 'ensure.sede'])->group(function () {

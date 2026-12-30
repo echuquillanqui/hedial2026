@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\Sede;
+use App\Models\Empresa;
 use App\Models\Warehouse;
+use App\Support\CurrentSede;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
@@ -19,28 +21,41 @@ class SedeController extends Controller
 
     public function index()
     {
-        $sedes = Sede::orderByDesc('is_principal')->orderBy('name')->get();
+        $isSuperadmin = auth()->user()?->hasRole('superadmin') ?? false;
+        $empresaId = CurrentSede::model()?->empresa_id;
+        $sedes = Sede::with('empresa')
+            ->when(! $isSuperadmin, fn ($query) => $query->where('empresa_id', $empresaId))
+            ->orderByDesc('is_principal')->orderBy('name')->get();
+        $empresas = Empresa::query()->where('is_active', true)
+            ->when(! $isSuperadmin, fn ($query) => $query->whereKey($empresaId))
+            ->orderBy('name')->get();
 
-        return view('sedes.index', compact('sedes'));
+        return view('sedes.index', compact('sedes', 'empresas'));
     }
 
     public function store(Request $request)
     {
+        $isSuperadmin = auth()->user()?->hasRole('superadmin') ?? false;
+        $empresaId = $isSuperadmin ? $request->integer('empresa_id') : CurrentSede::model()?->empresa_id;
+        abort_unless($empresaId, 403, 'Seleccione una empresa válida para registrar la sede.');
+
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255', 'unique:sedes,name'],
-            'code' => ['nullable', 'string', 'max:30', 'unique:sedes,code'],
+            'name' => ['required', 'string', 'max:255', Rule::unique('sedes', 'name')->where(fn ($query) => $query->where('empresa_id', $empresaId))],
+            'code' => ['nullable', 'string', 'max:30', Rule::unique('sedes', 'code')->where(fn ($query) => $query->where('empresa_id', $empresaId))],
             'is_active' => ['required', 'boolean'],
             'is_principal' => ['required', 'boolean'],
+            'empresa_id' => ['sometimes', Rule::exists('empresas', 'id')->where(fn ($query) => $query->where('is_active', true))],
         ]);
+        $validated['empresa_id'] = $empresaId;
 
-        if (! (bool) $validated['is_principal'] && ! Sede::query()->where('is_principal', true)->exists()) {
+        if (! (bool) $validated['is_principal'] && ! Sede::query()->where('empresa_id', $empresaId)->where('is_principal', true)->exists()) {
             $validated['is_principal'] = true;
         }
 
-        DB::transaction(function () use ($validated) {
+        DB::transaction(function () use ($validated, $empresaId) {
             if ((bool) $validated['is_principal']) {
-                Sede::query()->update(['is_principal' => false]);
-                Warehouse::query()->update(['is_principal' => false]);
+                Sede::query()->where('empresa_id', $empresaId)->update(['is_principal' => false]);
+                Warehouse::query()->whereIn('sede_id', Sede::query()->where('empresa_id', $empresaId)->select('id'))->update(['is_principal' => false]);
             }
 
             $sede = Sede::create($validated);
@@ -60,14 +75,16 @@ class SedeController extends Controller
 
     public function update(Request $request, Sede $sede)
     {
+        abort_if(! auth()->user()?->hasRole('superadmin') && (int) CurrentSede::model()?->empresa_id !== (int) $sede->empresa_id, 403);
+
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255', Rule::unique('sedes', 'name')->ignore($sede->id)],
-            'code' => ['nullable', 'string', 'max:30', Rule::unique('sedes', 'code')->ignore($sede->id)],
+            'name' => ['required', 'string', 'max:255', Rule::unique('sedes', 'name')->where(fn ($query) => $query->where('empresa_id', $sede->empresa_id))->ignore($sede->id)],
+            'code' => ['nullable', 'string', 'max:30', Rule::unique('sedes', 'code')->where(fn ($query) => $query->where('empresa_id', $sede->empresa_id))->ignore($sede->id)],
             'is_active' => ['required', 'boolean'],
             'is_principal' => ['required', 'boolean'],
         ]);
 
-        if (! (bool) $validated['is_principal'] && $sede->is_principal && ! Sede::query()->where('id', '!=', $sede->id)->where('is_principal', true)->exists()) {
+        if (! (bool) $validated['is_principal'] && $sede->is_principal && ! Sede::query()->where('empresa_id', $sede->empresa_id)->where('id', '!=', $sede->id)->where('is_principal', true)->exists()) {
             return redirect()->route('sedes.index')->withErrors([
                 'is_principal' => 'Debe existir al menos una sede principal activa.',
             ]);
@@ -75,8 +92,8 @@ class SedeController extends Controller
 
         DB::transaction(function () use ($validated, $sede) {
             if ((bool) $validated['is_principal']) {
-                Sede::query()->where('id', '!=', $sede->id)->update(['is_principal' => false]);
-                Warehouse::query()->update(['is_principal' => false]);
+                Sede::query()->where('empresa_id', $sede->empresa_id)->where('id', '!=', $sede->id)->update(['is_principal' => false]);
+                Warehouse::query()->whereIn('sede_id', Sede::query()->where('empresa_id', $sede->empresa_id)->select('id'))->update(['is_principal' => false]);
             }
 
             $sede->update($validated);

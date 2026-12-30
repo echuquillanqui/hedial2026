@@ -93,10 +93,24 @@
                         </div>
 
                         <div class="col-md-6">
+                            <label class="form-label small fw-bold text-primary">Empresa del usuario</label>
+                            @if(auth()->user()->hasRole('superadmin'))
+                            <select name="empresa_id" class="form-select rounded-3" x-model="currentUser.empresa_id" @change="syncCompanyAssignments()">
+                                <option value="">Acceso global (superadmin)</option>
+                                <template x-for="empresa in companiesCatalog" :key="`empresa-${empresa.id}`">
+                                    <option :value="String(empresa.id)" x-text="empresa.name"></option>
+                                </template>
+                            </select>
+                            @else
+                            <input type="hidden" name="empresa_id" :value="currentUser.empresa_id">
+                            <input class="form-control rounded-3" :value="currentEmpresaName" readonly>
+                            @endif
+                        </div>
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold text-warning">Sedes asignadas</label>
                             <select name="sedes[]" class="form-select rounded-3" multiple size="6" x-model="currentUser.sedes_selected" @change="syncOperationalAreasWithSedes()">
-                                <template x-for="sede in sedesCatalog" :key="`sede-${sede.id}`">
-                                    <option :value="String(sede.id)" x-text="sede.name"></option>
+                                <template x-for="sede in filteredSedes" :key="`sede-${sede.id}`">
+                                    <option :value="String(sede.id)" x-text="`${sede.empresa?.name || 'Empresa'} — ${sede.name}`"></option>
                                 </template>
                             </select>
                         </div>

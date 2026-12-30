@@ -6,6 +6,8 @@ use App\Support\ClinicalService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Builder;
+use App\Support\CurrentSede;
 
 class Fua extends Model
 {
@@ -16,7 +18,16 @@ class Fua extends Model
     public const SOCIAL_WORK = ClinicalService::SOCIAL_WORK;
     public const CORRECTION = ClinicalService::CORRECTION;
 
-    protected $fillable = ['order_id', 'responsible_user_id', 'generated_by', 'type', 'series', 'correlative', 'number', 'corrects_fua_id', 'status'];
+    protected $fillable = ['empresa_id', 'order_id', 'responsible_user_id', 'generated_by', 'type', 'series', 'correlative', 'number', 'corrects_fua_id', 'status'];
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope('current_empresa', function (Builder $query) {
+            if ($empresaId = CurrentSede::model()?->empresa_id) {
+                $query->where($query->getModel()->qualifyColumn('empresa_id'), $empresaId);
+            }
+        });
+    }
 
     public function order(): BelongsTo
     {

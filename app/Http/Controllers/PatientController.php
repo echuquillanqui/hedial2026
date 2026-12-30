@@ -26,6 +26,7 @@ class PatientController extends Controller
     public function index()
     {
         $currentSedeId = CurrentSede::id();
+        $currentEmpresaId = CurrentSede::model()?->empresa_id;
         $patients = Patient::with(['sede', 'sectorizations' => fn ($query) => $query
                 ->orderByDesc('effective_from')->orderByDesc('id')])
             ->when($currentSedeId, fn ($q) => $q->where('sede_id', $currentSedeId))
@@ -46,7 +47,9 @@ class PatientController extends Controller
             $patient->setAttribute('sectorization_puesto', $assignment?->puesto ?? $assignment?->numero_maquina);
         });
 
-        $sedes = Sede::where('is_active', true)->orderBy('name')->get();
+        $sedes = Sede::where('is_active', true)
+            ->when($currentEmpresaId, fn ($query) => $query->where('empresa_id', $currentEmpresaId))
+            ->orderBy('name')->get();
 
         return view('patients.index', compact('patients', 'sedes', 'currentSedeId'));
     }
@@ -117,6 +120,8 @@ class PatientController extends Controller
 
         $sedeId = CurrentSede::id();
         abort_unless($sedeId, 403, 'Seleccione una sede antes de importar pacientes.');
+        $empresaId = CurrentSede::model()?->empresa_id;
+        abort_unless($empresaId, 403, 'La sede activa no pertenece a una empresa válida.');
 
         $handle = fopen($request->file('file')->getRealPath(), 'r');
         if ($handle === false) {
@@ -141,7 +146,7 @@ class PatientController extends Controller
         $rowNumber = 1;
         $availableColumns = Schema::getColumnListing('patients');
 
-        DB::transaction(function () use ($handle, $sedeId, &$inserted, &$skipped, &$issues, &$rowNumber, $availableColumns) {
+        DB::transaction(function () use ($handle, $sedeId, $empresaId, &$inserted, &$skipped, &$issues, &$rowNumber, $availableColumns) {
             while (($row = fgetcsv($handle, 0, ';')) !== false) {
                 $rowNumber++;
                 if (count($row) === 1 && trim((string) $row[0]) === '') continue;
@@ -162,11 +167,12 @@ class PatientController extends Controller
                 $data['is_insured'] = in_array(strtoupper((string) $data['is_insured']), ['SI', 'SÍ', '1', 'TRUE', 'YES'], true);
                 $data['is_active'] = in_array(strtoupper((string) $data['is_active']), ['SI', 'SÍ', '1', 'TRUE', 'YES', 'ACTIVO'], true);
                 $data['sede_id'] = $sedeId;
+                $data['empresa_id'] = $empresaId;
 
                 $errors = [];
                 if (! $data['first_name'] || ! $data['surname'] || ! $data['last_name']) $errors[] = 'apellidos y primer nombre son obligatorios';
                 if ($data['dni'] !== null && ! preg_match('/^\d{8}$/', $data['dni'])) $errors[] = 'el DNI debe tener 8 dígitos';
-                if ($data['dni'] && Patient::where('dni', $data['dni'])->exists()) $errors[] = 'el DNI ya está registrado';
+                if ($data['dni'] && DB::table('patients')->where('empresa_id', $empresaId)->where('dni', $data['dni'])->exists()) $errors[] = 'el DNI ya está registrado en esta empresa';
                 if ($data['gender'] !== null && ! in_array($data['gender'], ['F', 'M'], true)) $errors[] = 'sexo debe ser F o M';
                 if ($data['insurance_type'] !== null && ! in_array($data['insurance_type'], ['ESSALUD', 'SIS', 'SALUDPOL'], true)) $errors[] = 'tipo de seguro inválido';
                 if (! in_array($data['insurance_regime'], ['SUBSIDIADO', 'SEMICONTRIBUTIVO'], true)) $errors[] = 'régimen de seguro inválido';
@@ -199,10 +205,13 @@ class PatientController extends Controller
     public function store(Request $request)
     {
         $currentSedeId = CurrentSede::id();
+        $targetSedeId = $currentSedeId ?: $request->integer('sede_id');
+        $targetSede = Sede::query()->where('is_active', true)->findOrFail($targetSedeId);
+        $currentEmpresaId = $targetSede->empresa_id;
 
         $request->validate([
-            'dni'                    => 'nullable|string|size:8|unique:patients,dni',
-            'medical_history_number' => 'nullable|string|unique:patients,medical_history_number',
+            'dni'                    => ['nullable', 'string', 'size:8', Rule::unique('patients', 'dni')->where('empresa_id', $currentEmpresaId)],
+            'medical_history_number' => ['nullable', 'string', Rule::unique('patients', 'medical_history_number')->where('empresa_id', $currentEmpresaId)],
             'first_name'             => 'required|string|max:100',
             'surname'                => 'required|string|max:100',
             'last_name'              => 'required|string|max:100',
@@ -223,7 +232,10 @@ class PatientController extends Controller
         }
 
         // The station belongs to patient_sectorizations, not the patients table.
-        Patient::create($request->except(['puesto', '_token', '_method']));
+        $patientData = $request->except(['puesto', '_token', '_method']);
+        $patientData['sede_id'] = $targetSede->id;
+        $patientData['empresa_id'] = $currentEmpresaId;
+        Patient::create($patientData);
 
         return redirect()->back()->with('success', 'Paciente registrado exitosamente.');
     }
@@ -241,14 +253,17 @@ class PatientController extends Controller
     public function update(Request $request, Patient $patient)
     {
         $currentSedeId = CurrentSede::id();
+        $requestedSedeId = $request->integer('sede_id') ?: $patient->sede_id;
+        $targetSede = Sede::query()->where('is_active', true)->find($requestedSedeId);
+        $currentEmpresaId = $targetSede?->empresa_id ?? $patient->empresa_id;
 
         if ($currentSedeId && (int) $patient->sede_id !== (int) $currentSedeId) {
             abort(403, 'No puede editar pacientes de otra sede.');
         }
 
         $request->validate([
-            'dni'                    => ['nullable', 'string', 'size:8', Rule::unique('patients')->ignore($patient->id)],
-            'medical_history_number' => ['nullable', 'string', Rule::unique('patients')->ignore($patient->id)],
+            'dni'                    => ['nullable', 'string', 'size:8', Rule::unique('patients', 'dni')->where('empresa_id', $currentEmpresaId)->ignore($patient->id)],
+            'medical_history_number' => ['nullable', 'string', Rule::unique('patients', 'medical_history_number')->where('empresa_id', $currentEmpresaId)->ignore($patient->id)],
             'first_name'             => 'required|string|max:100',
             'surname'                => 'required|string|max:100',
             'last_name'              => 'required|string|max:100',
@@ -274,6 +289,8 @@ class PatientController extends Controller
 
         $data = $request->all();
         unset($data['modulo'], $data['puesto'], $data['_token'], $data['_method']);
+        $targetSede = Sede::query()->where('is_active', true)->findOrFail($data['sede_id']);
+        $data['empresa_id'] = $targetSede->empresa_id;
 
         DB::transaction(function () use ($patient, $data, $request) {
             $patient->update($data);

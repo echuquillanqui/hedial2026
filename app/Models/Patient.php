@@ -8,6 +8,7 @@ use App\Models\ExtraMaterial;
 use App\Models\HemodialysisMaterialConsumption;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Support\CurrentSede;
 use Illuminate\Database\Eloquent\Builder;
 
 class Patient extends Model
@@ -17,6 +18,15 @@ class Patient extends Model
     public const ISOLATED_MODULE = 'AISLADO';
 
     public const MODULES = ['1', '2', '3', '4', self::ISOLATED_MODULE];
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope('current_sede', function (Builder $query) {
+            if (CurrentSede::id()) {
+                $query->where($query->getModel()->qualifyColumn('sede_id'), CurrentSede::id());
+            }
+        });
+    }
 
     protected $casts = [
         'birth_date' => 'date',
@@ -51,6 +61,11 @@ class Patient extends Model
     public function sede(): BelongsTo
     {
         return $this->belongsTo(Sede::class);
+    }
+
+    public function empresa(): BelongsTo
+    {
+        return $this->belongsTo(Empresa::class);
     }
 
     /**

@@ -10,6 +10,7 @@ class Sede extends Model
     use HasFactory;
 
     protected $fillable = [
+        'empresa_id',
         'name',
         'code',
         'is_active',
@@ -24,6 +25,11 @@ class Sede extends Model
     public function users()
     {
         return $this->belongsToMany(User::class)->withTimestamps();
+    }
+
+    public function empresa()
+    {
+        return $this->belongsTo(Empresa::class);
     }
 
     public function patients()

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\OperationalArea;
+use App\Models\Empresa;
 use App\Support\CurrentSede;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -35,34 +36,38 @@ class UserController extends Controller
 
     public function index()
     {
+        $manageableEmpresaIds = $this->manageableEmpresaIds();
         $manageableSedeIds = $this->manageableSedeIds();
 
-        $users = User::with(['roles', 'permissions', 'sedes', 'operationalAreas.sede'])
+        $users = User::with(['roles', 'permissions', 'empresa', 'sedes.empresa', 'operationalAreas.sede'])
             ->when(! auth()->user()?->hasRole('superadmin'), function ($query) use ($manageableSedeIds) {
-                $query->whereHas('sedes', fn ($sedeQuery) => $sedeQuery->whereIn('sedes.id', $manageableSedeIds));
+                $query->whereIn('empresa_id', $this->manageableEmpresaIds());
             })
             ->orderBy('name', 'asc')
             ->get();
         $roles = Role::with('permissions')->orderBy('name')->get();
         $permissions = Permission::orderBy('name')->get();
 
-        $sedes = Sede::where('is_active', true)
-            ->when(! auth()->user()?->hasRole('superadmin'), fn ($query) => $query->whereIn('id', $manageableSedeIds))
+        $sedes = Sede::with('empresa')->whereIn('id', $manageableSedeIds)
             ->orderBy('name')
             ->get();
+        $companies = Empresa::query()->where('is_active', true)
+            ->when(! auth()->user()?->hasRole('superadmin'), fn ($query) => $query->whereIn('id', $manageableEmpresaIds))
+            ->orderBy('name')->get();
         $operationalAreas = OperationalArea::query()
             ->with('sede')
-            ->where('is_active', true)
-            ->when(! auth()->user()?->hasRole('superadmin'), fn ($query) => $query->whereIn('sede_id', $manageableSedeIds))
+            ->whereIn('sede_id', $manageableSedeIds)
             ->orderBy('name')
             ->get();
 
-        return view('users.index', compact('users', 'roles', 'permissions', 'sedes', 'operationalAreas'));
+        return view('users.index', compact('users', 'roles', 'permissions', 'sedes', 'companies', 'operationalAreas'));
     }
 
     public function permissionsManager()
     {
-        $users = User::with('permissions')->orderBy('name', 'asc')->get();
+        $users = User::with('permissions')
+            ->when(! auth()->user()?->hasRole('superadmin'), fn ($query) => $query->whereIn('empresa_id', $this->manageableEmpresaIds()))
+            ->orderBy('name', 'asc')->get();
         $roles = Role::with('permissions')->orderBy('name')->get();
         $permissions = Permission::orderBy('name')->get();
 
@@ -96,6 +101,7 @@ class UserController extends Controller
 
     public function store(Request $request)
     {
+        $empresaId = $this->requestedEmpresaId($request);
         $this->ensureManagedSedes($request->input('sedes', []));
 
         $request->validate([
@@ -113,10 +119,13 @@ class UserController extends Controller
             'permissions.*'    => 'exists:permissions,name',
             'sedes'            => 'nullable|array',
             'sedes.*'          => 'exists:sedes,id',
+            'empresa_id'       => [auth()->user()?->hasRole('superadmin') ? 'nullable' : 'required', 'integer', Rule::exists('empresas', 'id')->where(fn ($query) => $query->where('is_active', true))],
             'operational_areas' => 'nullable|array',
             'operational_areas.*' => 'distinct|exists:operational_areas,id',
             'digital_seal'     => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
         ]);
+
+        $this->ensureSedesBelongToEmpresa($request->input('sedes', []), $empresaId);
 
         $this->ensureOperationalAreasMatchSedes(
             $request->input('operational_areas', []),
@@ -124,6 +133,7 @@ class UserController extends Controller
         );
 
         $userData = [
+            'empresa_id'       => $empresaId,
             'name'             => $request->name,
             'username'         => $request->username,
             'email'            => $request->email,
@@ -161,6 +171,8 @@ class UserController extends Controller
 
     public function update(Request $request, User $user)
     {
+        $this->ensureManageableUser($user);
+        $empresaId = $this->requestedEmpresaId($request);
         $this->ensureManagedSedes($request->input('sedes', []));
 
         $request->validate([
@@ -178,11 +190,14 @@ class UserController extends Controller
             'permissions.*'    => 'exists:permissions,name',
             'sedes'            => 'nullable|array',
             'sedes.*'          => 'exists:sedes,id',
+            'empresa_id'       => [auth()->user()?->hasRole('superadmin') ? 'nullable' : 'required', 'integer', Rule::exists('empresas', 'id')->where(fn ($query) => $query->where('is_active', true))],
             'operational_areas' => 'nullable|array',
             'operational_areas.*' => 'distinct|exists:operational_areas,id',
             'digital_seal'     => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
             'remove_digital_seal' => ['nullable', 'boolean'],
         ]);
+
+        $this->ensureSedesBelongToEmpresa($request->input('sedes', []), $empresaId);
 
         $this->ensureOperationalAreasMatchSedes(
             $request->input('operational_areas', []),
@@ -198,6 +213,7 @@ class UserController extends Controller
             'license_number',
             'specialty_number'
         ]);
+        $data['empresa_id'] = $empresaId;
 
         if ($request->filled('password')) {
             $data['password'] = Hash::make($request->password);
@@ -234,6 +250,7 @@ class UserController extends Controller
         ]);
 
         $user = User::findOrFail($request->user_id);
+        $this->ensureManageableUser($user);
         $user->syncPermissions($request->input('permissions', []));
 
         return redirect()->route('users.permissions-manager')->with('success', 'Permisos actualizados correctamente para el usuario seleccionado.');
@@ -250,6 +267,7 @@ class UserController extends Controller
         ]);
 
         $users = User::whereIn('id', $request->user_ids)->get();
+        foreach ($users as $user) $this->ensureManageableUser($user);
         $permissions = $request->input('permissions', []);
 
         foreach ($users as $user) {
@@ -271,6 +289,7 @@ class UserController extends Controller
 
     public function destroy(User $user)
     {
+        $this->ensureManageableUser($user);
         if (auth()->id() === $user->id) {
             return redirect()->route('users.index')->with('error', 'No puedes eliminar tu propia cuenta.');
         }
@@ -316,7 +335,7 @@ class UserController extends Controller
         foreach ($selectedSedes as $sedeId) {
             if (! in_array($sedeId, $manageableSedeIds, true)) {
                 throw ValidationException::withMessages([
-                    'sedes' => 'Solo puede asignar usuarios a su sede activa.',
+                    'sedes' => 'Solo puede asignar usuarios a sedes de su empresa.',
                 ]);
             }
         }
@@ -328,9 +347,50 @@ class UserController extends Controller
             return Sede::query()->pluck('id')->map(fn ($id) => (int) $id)->all();
         }
 
-        $currentSedeId = CurrentSede::id();
+        $empresaId = CurrentSede::model()?->empresa_id;
 
-        return $currentSedeId ? [$currentSedeId] : [];
+        return $empresaId
+            ? Sede::query()->where('empresa_id', $empresaId)->pluck('id')->map(fn ($id) => (int) $id)->all()
+            : [];
+    }
+
+    private function manageableEmpresaIds(): array
+    {
+        if (auth()->user()?->hasRole('superadmin')) {
+            return Empresa::query()->pluck('id')->map(fn ($id) => (int) $id)->all();
+        }
+
+        $empresaId = CurrentSede::model()?->empresa_id;
+
+        return $empresaId ? [(int) $empresaId] : [];
+    }
+
+    private function requestedEmpresaId(Request $request): ?int
+    {
+        if (auth()->user()?->hasRole('superadmin')) {
+            return $request->filled('empresa_id') ? $request->integer('empresa_id') : null;
+        }
+
+        return CurrentSede::model()?->empresa_id;
+    }
+
+    private function ensureSedesBelongToEmpresa(array $sedeIds, ?int $empresaId): void
+    {
+        if (auth()->user()?->hasRole('superadmin') && $empresaId === null) return;
+        if ($sedeIds === []) return;
+
+        $count = Sede::query()->where('empresa_id', $empresaId)->whereIn('id', array_map('intval', $sedeIds))->count();
+        if ($count !== count(array_unique(array_map('intval', $sedeIds)))) {
+            throw ValidationException::withMessages(['sedes' => 'Las sedes asignadas deben pertenecer a la empresa seleccionada.']);
+        }
+    }
+
+    private function ensureManageableUser(User $user): void
+    {
+        if (auth()->user()?->hasRole('superadmin')) return;
+        if (! in_array((int) $user->empresa_id, $this->manageableEmpresaIds(), true)) {
+            abort(403, 'No puede administrar usuarios de otra empresa.');
+        }
     }
 
     public function storeRole(Request $request)

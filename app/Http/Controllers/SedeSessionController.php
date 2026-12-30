@@ -11,7 +11,9 @@ class SedeSessionController extends Controller
     public function select()
     {
         $user = auth()->user();
-        $sedes = $user->sedes()->where('is_active', true)->orderBy('name')->get();
+        $sedes = $user->sedes()->with('empresa')->where('sedes.is_active', true)
+            ->whereHas('empresa', fn ($query) => $query->where('is_active', true))
+            ->orderBy('sedes.name')->get();
 
         if ($sedes->isEmpty()) {
             return redirect()->route('home')->with('error', 'Su usuario no tiene sedes asignadas.');
@@ -34,6 +36,7 @@ class SedeSessionController extends Controller
         $sede = auth()->user()->sedes()
             ->whereKey($request->integer('sede_id'))
             ->where('is_active', true)
+            ->whereHas('empresa', fn ($query) => $query->where('is_active', true))
             ->first();
 
         if (! $sede instanceof Sede) {

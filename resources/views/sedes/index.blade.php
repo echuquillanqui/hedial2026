@@ -32,6 +32,7 @@
             <table class="table table-hover align-middle mb-0">
                 <thead class="bg-light text-muted small fw-bold">
                     <tr>
+                        <th>EMPRESA</th>
                         <th class="ps-4">SEDE</th>
                         <th>CÓDIGO</th>
                         <th>ESTADO</th>
@@ -42,6 +43,7 @@
                 <tbody>
                     <template x-for="sede in paginatedSedes" :key="sede.id">
                         <tr>
+                            <td x-text="sede.empresa?.name || '—'"></td>
                             <td class="ps-4 fw-semibold" x-text="sede.name"></td>
                             <td>
                                 <span class="badge bg-secondary-subtle text-secondary" x-text="sede.code || '---'"></span>
@@ -64,7 +66,7 @@
                         </tr>
                     </template>
                     <tr x-show="filteredSedes.length === 0">
-                        <td colspan="5" class="text-center text-muted py-4">No hay sedes para mostrar.</td>
+                        <td colspan="6" class="text-center text-muted py-4">No hay sedes para mostrar.</td>
                     </tr>
                 </tbody>
             </table>
@@ -89,7 +91,7 @@
             search: '',
             page: 1,
             perPage: 10,
-            currentSede: { id: null, name: '', code: '', is_active: 1, is_principal: 0 },
+            currentSede: { id: null, empresa_id: '', empresa_name: '', name: '', code: '', is_active: 1, is_principal: 0 },
 
             normalize(text) {
                 return text ? text.toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase() : '';
@@ -118,12 +120,14 @@
                 this.currentSede = sede
                     ? {
                         id: sede.id,
+                        empresa_id: String(sede.empresa_id || ''),
+                        empresa_name: sede.empresa?.name || '',
                         name: sede.name || '',
                         code: sede.code || '',
                         is_active: sede.is_active ? 1 : 0,
                         is_principal: sede.is_principal ? 1 : 0,
                     }
-                    : { id: null, name: '', code: '', is_active: 1, is_principal: 0 };
+                    : { id: null, empresa_id: '', empresa_name: '', name: '', code: '', is_active: 1, is_principal: 0 };
 
                 const modal = window.bootstrap.Modal.getOrCreateInstance(document.getElementById('sedeModal'));
                 modal.show();

@@ -20,6 +20,8 @@ class EnsureSedeSelected
         }
 
         if (auth()->user()->sedes()->count() === 0) {
+            abort_unless(auth()->user()->hasRole('superadmin'), 403, 'Su usuario no tiene sedes asignadas.');
+
             return $next($request);
         }
 

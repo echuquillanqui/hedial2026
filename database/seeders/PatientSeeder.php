@@ -14,19 +14,20 @@ class PatientSeeder extends Seeder
      */
     public function run(): void
     {
-        $sedeIds = Sede::query()
+        $sedes = Sede::query()
             ->where('is_active', true)
             ->orderBy('id')
-            ->pluck('id');
+            ->get(['id', 'empresa_id']);
 
-        if ($sedeIds->isEmpty()) {
+        if ($sedes->isEmpty()) {
             throw new RuntimeException('Debe ejecutar SedeSeeder antes de PatientSeeder.');
         }
 
         Patient::factory()
             ->count(50)
             ->sequence(fn ($sequence) => [
-                'sede_id' => $sedeIds[$sequence->index % $sedeIds->count()],
+                'sede_id' => $sedes[$sequence->index % $sedes->count()]->id,
+                'empresa_id' => $sedes[$sequence->index % $sedes->count()]->empresa_id,
             ])
             ->create();
     }

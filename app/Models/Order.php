@@ -14,10 +14,20 @@ use App\Services\MultisectorialOrderService;
 use App\Support\DailyHemodialysisSequence;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use App\Support\CurrentSede;
 
 class Order extends Model
 {
     use HasFactory;
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope('current_sede', function (Builder $query) {
+            if (CurrentSede::id()) {
+                $query->where($query->getModel()->qualifyColumn('sede_id'), CurrentSede::id());
+            }
+        });
+    }
 
     protected $casts = [
         'fecha_orden' => 'date',

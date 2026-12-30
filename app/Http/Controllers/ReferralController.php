@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\{Referral, Patient, User, Cie10, FuaConfiguration};
+use App\Support\CurrentSede;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use App\Services\PdfBrandingService;
@@ -61,8 +63,10 @@ class ReferralController extends Controller
     public function create(Request $request)
     {
         $type = strtoupper($request->query('type', 'SIS'));
-        $patients = Patient::all();
-        $staff = User::all();
+        $patients = Patient::query()
+            ->when(CurrentSede::id(), fn ($query, $sedeId) => $query->where('sede_id', $sedeId))
+            ->orderBy('surname')->get();
+        $staff = User::query()->when(CurrentSede::model()?->empresa_id, fn ($query, $empresaId) => $query->where('empresa_id', $empresaId))->orderBy('name')->get();
         $originFacility = FuaConfiguration::global()->referralFacilityName();
 
         $view = ($type === 'SIS') ? 'referrals.create_sis' : 'referrals.create_essalud';
@@ -179,7 +183,9 @@ class ReferralController extends Controller
     public function edit(Referral $referral)
     {
         $referral->load(['patient', 'diagnosisTreatments']);
-        $staff = User::all();
+        $staff = User::query()
+            ->when(CurrentSede::model()?->empresa_id, fn ($query, $empresaId) => $query->where('empresa_id', $empresaId))
+            ->orderBy('name')->get();
         $originFacility = FuaConfiguration::global()->referralFacilityName();
 
         $type = $referral->type ?? ($referral->patient->insurance_type === 'ESSALUD' ? 'ESSALUD' : 'SIS');
@@ -225,8 +231,12 @@ class ReferralController extends Controller
 
     protected function validateReferral(Request $request)
     {
+        $empresaId = CurrentSede::model()?->empresa_id;
+        $belongsToCurrentEmpresa = fn ($table, $column = 'id') => Rule::exists($table, $column)
+            ->where(fn ($query) => $empresaId ? $query->where('empresa_id', $empresaId) : $query);
+
         $validated = $request->validate([
-            'patient_id' => 'required|exists:patients,id',
+            'patient_id' => ['required', $belongsToCurrentEmpresa('patients')],
             'referral_type' => 'required|in:EMERGENCIA,CONSULTA EXTERNA,APOYO AL DX',
             'origin_facility' => 'required|string|max:255',
             'destination_facility' => 'required|string|max:255',
@@ -258,10 +268,10 @@ class ReferralController extends Controller
             'diagnoses.*.R' => 'nullable',
             'treatments' => 'nullable|array',
             'treatments.*' => 'nullable|string',
-            'referral_responsible_id' => 'required|exists:users,id',
-            'facility_responsible_id' => 'required|exists:users,id',
-            'escort_staff_id' => 'nullable|exists:users,id',
-            'receiving_staff_id' => 'nullable|exists:users,id',
+            'referral_responsible_id' => ['required', $belongsToCurrentEmpresa('users')],
+            'facility_responsible_id' => ['required', $belongsToCurrentEmpresa('users')],
+            'escort_staff_id' => ['nullable', $belongsToCurrentEmpresa('users')],
+            'receiving_staff_id' => ['nullable', $belongsToCurrentEmpresa('users')],
         ], [
             'required' => 'El campo :attribute es obligatorio.',
         ], [

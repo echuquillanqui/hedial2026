@@ -141,6 +141,13 @@
             </li>
             @endif
             @if($canManageSedes)
+            @if(auth()->user()->hasRole('superadmin'))
+            <li>
+                <a class="dropdown-item {{ request()->routeIs('empresas.*') ? 'active' : '' }}" href="{{ route('empresas.index') }}">
+                    <i class="bi bi-buildings me-2"></i> Empresas
+                </a>
+            </li>
+            @endif
             <li>
                 <a class="dropdown-item {{ request()->routeIs('sedes.*') ? 'active' : '' }}" href="{{ route('sedes.index') }}">
                     <i class="bi bi-building me-2"></i> Sedes
@@ -449,7 +456,7 @@
                     <ul class="navbar-nav ms-auto align-items-center">
                         <li class="nav-item me-3 d-none d-md-block">
                             <span class="badge bg-warning text-dark">
-                                <i class="bi bi-geo-alt-fill me-1"></i>{{ session('current_sede_name', 'Sin sede') }}
+                                <i class="bi bi-building me-1"></i>{{ session('current_empresa_name') ? session('current_empresa_name') . ' — ' : '' }}{{ session('current_sede_name', 'Sin sede') }}
                             </span>
                         </li>
                         <li class="nav-item me-2">

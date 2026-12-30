@@ -17,6 +17,24 @@
 
                 <div class="modal-body p-4 bg-light text-start">
                     <div class="row g-3">
+                        @if(auth()->user()->hasRole('superadmin'))
+                        <div class="col-md-12">
+                            <label class="form-label small fw-bold">Empresa</label>
+                            <select name="empresa_id" x-model="currentSede.empresa_id" class="form-select rounded-3" :disabled="Boolean(currentSede.id)" required>
+                                <option value="">Seleccione empresa...</option>
+                                @foreach($empresas as $empresa)
+                                    <option value="{{ $empresa->id }}">{{ $empresa->name }}</option>
+                                @endforeach
+                            </select>
+                            <template x-if="currentSede.id"><input type="hidden" name="empresa_id" :value="currentSede.empresa_id"></template>
+                        </div>
+                        @else
+                        <div class="col-md-12">
+                            <label class="form-label small fw-bold">Empresa</label>
+                            <input type="hidden" name="empresa_id" value="{{ \App\Support\CurrentSede::model()?->empresa_id }}">
+                            <input class="form-control rounded-3" value="{{ \App\Support\CurrentSede::model()?->empresa?->name }}" readonly>
+                        </div>
+                        @endif
                         <div class="col-md-8">
                             <label class="form-label small fw-bold">Nombre de sede</label>
                             <input type="text" name="name" x-model="currentSede.name" class="form-control rounded-3" required>

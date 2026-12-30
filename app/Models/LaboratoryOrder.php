@@ -7,10 +7,21 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Eloquent\Builder;
+use App\Support\CurrentSede;
 
 class LaboratoryOrder extends Model
 {
     use HasFactory, SoftDeletes;
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope('current_sede', function (Builder $query) {
+            if (CurrentSede::id()) {
+                $query->whereHas('patient', fn ($patient) => $patient->where('sede_id', CurrentSede::id()));
+            }
+        });
+    }
 
     protected $fillable = [
         'patient_name',
