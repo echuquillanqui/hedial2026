@@ -1283,10 +1283,16 @@ class LaboratoryOrderController extends Controller
                 continue;
             }
 
+            $newValue = $result['value'] ?? null;
+            $newNotes = $result['notes'] ?? null;
+            $changedByUser = (string) ($item->result_value ?? '') !== (string) ($newValue ?? '')
+                || (string) ($item->result_notes ?? '') !== (string) ($newNotes ?? '');
+
             $item->update([
-                'result_value' => $result['value'] ?? null,
-                'result_notes' => $result['notes'] ?? null,
-                'completed_at' => filled($result['value'] ?? null) ? now() : null,
+                'result_value' => $newValue,
+                'result_notes' => $newNotes,
+                'completed_at' => filled($newValue) ? now() : null,
+                'is_highlighted' => $changedByUser ? false : $item->is_highlighted,
             ]);
         }
 
@@ -1304,6 +1310,9 @@ class LaboratoryOrderController extends Controller
             $hemoglobin->update([
                 'result_value' => $hemoglobinValue,
                 'completed_at' => $hemoglobinValue !== null ? now() : null,
+                'is_highlighted' => (string) ($hemoglobin->result_value ?? '') !== (string) ($hemoglobinValue ?? '')
+                    ? false
+                    : $hemoglobin->is_highlighted,
             ]);
         }
 
@@ -1382,9 +1391,13 @@ class LaboratoryOrderController extends Controller
         $value = trim((string) ($payload['value'] ?? ''));
         $savedHemoglobin = null;
         DB::transaction(function () use ($item, $value, $laboratoryOrder, &$savedHemoglobin) {
+            $nextValue = $value !== '' ? $value : null;
             $item->update([
-                'result_value' => $value !== '' ? $value : null,
+                'result_value' => $nextValue,
                 'completed_at' => $value !== '' ? now() : null,
+                'is_highlighted' => (string) ($item->result_value ?? '') !== (string) ($nextValue ?? '')
+                    ? false
+                    : $item->is_highlighted,
             ]);
 
             if ($item->test?->name === 'Hematocrito') {
@@ -1401,6 +1414,9 @@ class LaboratoryOrderController extends Controller
                     $hemoglobin->update([
                         'result_value' => $hemoglobinValue !== '' ? $hemoglobinValue : null,
                         'completed_at' => $hemoglobinValue !== '' ? now() : null,
+                        'is_highlighted' => (string) ($hemoglobin->result_value ?? '') !== (string) ($hemoglobinValue ?: '')
+                            ? false
+                            : $hemoglobin->is_highlighted,
                     ]);
                     $savedHemoglobin = $hemoglobin->fresh();
                 }

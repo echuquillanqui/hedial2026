@@ -16,10 +16,12 @@ class LaboratoryOrderItem extends Model
         'result_value',
         'result_notes',
         'completed_at',
+        'is_highlighted',
     ];
 
     protected $casts = [
         'completed_at' => 'datetime',
+        'is_highlighted' => 'boolean',
     ];
 
     public function order(): BelongsTo
